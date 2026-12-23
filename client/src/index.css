@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+/* Design tokens: one place to tune the look of the whole app.
+   Tailwind turns each --color-* into utilities like bg-canvas or text-ink. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-canvas: #f7f7f5;   /* board background */
+  --color-surface: #ffffff;  /* toolbar, panels */
+  --color-ink: #18181b;      /* main text */
+  --color-muted: #71717a;    /* secondary text */
+  --color-line: #e4e4e7;     /* borders */
+  --color-accent: #6366f1;   /* active tool, focus rings */
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-canvas font-sans text-ink antialiased;
+}
