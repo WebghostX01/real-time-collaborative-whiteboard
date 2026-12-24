@@ -3,8 +3,11 @@
 
 export type ShapeType = 'pen' | 'rect' | 'ellipse' | 'line' | 'text'
 
-/** A point as an [x, y] pair. */
-export type Point = [number, number]
+/**
+ * A point as [x, y], or [x, y, pressure] when a stylus reported real pressure (0 to 1).
+ * Mouse and touch points leave pressure out, and the renderer simulates it from speed.
+ */
+export type Point = [x: number, y: number, pressure?: number]
 
 /** Fields every shape has, whatever its type. */
 interface BaseShape {
@@ -56,3 +59,12 @@ export interface TextShape extends BaseShape {
  * fields exist, e.g. inside `if (shape.type === 'pen')` it knows about `points`.
  */
 export type Shape = PenShape | BoxShape | LineShape | TextShape
+
+/** Omit that works per member of a union instead of collapsing it to shared keys. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+
+/**
+ * The fields a `shape:update` may change. A shape's id and type never change,
+ * so they are left out.
+ */
+export type ShapeChanges = Partial<DistributiveOmit<Shape, 'id' | 'type'>>

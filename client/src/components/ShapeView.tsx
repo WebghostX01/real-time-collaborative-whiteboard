@@ -1,12 +1,41 @@
-import type { Shape } from '@shared/types'
-import { pointsToPath } from '../lib/geometry'
+import { memo } from 'react'
+import { getStroke } from 'perfect-freehand'
+import type { PenShape, Shape } from '@shared/types'
+import { outlineToSvgPath } from '../lib/geometry'
+
+/**
+ * Builds the ink outline for a pen stroke. perfect-freehand returns a polygon
+ * around the points that is wider where pressure is high, and we fill it.
+ */
+function penPath(shape: PenShape, complete: boolean): string {
+  const hasRealPressure = shape.points.some((p) => p[2] !== undefined)
+  // Our points have an optional third value; the library wants plain number
+  // arrays. At runtime they're identical (pressure is absent, never undefined).
+  const outline = getStroke(shape.points as number[][], {
+    size: shape.strokeWidth,
+    thinning: 0.6, // how much pressure changes the width
+    smoothing: 0.5, // how soft the edges are
+    streamline: 0.5, // how much to steady a shaky hand
+    simulatePressure: !hasRealPressure, // mouse/touch: fake pressure from speed
+    last: complete, // a finished stroke gets a proper end cap
+  })
+  return outlineToSvgPath(outline)
+}
+
+interface ShapeViewProps {
+  shape: Shape
+  /** True for the stroke still being drawn. */
+  isDraft?: boolean
+}
 
 /**
  * Draws ONE shape as an SVG element. It holds no state: give it the same
- * shape data and it always draws the same thing. That is what lets undo,
- * sync and saving work later by only changing data.
+ * shape data and it always draws the same thing.
+ *
+ * `memo` skips re-rendering when the shape object hasn't changed. Without it,
+ * every pointer move while drawing would recompute the ink of every stroke on the board.
  */
-export function ShapeView({ shape }: { shape: Shape }) {
+export const ShapeView = memo(function ShapeView({ shape, isDraft = false }: ShapeViewProps) {
   const stroke = {
     stroke: shape.color,
     strokeWidth: shape.strokeWidth,
@@ -18,9 +47,7 @@ export function ShapeView({ shape }: { shape: Shape }) {
   switch (shape.type) {
     case 'pen':
       // Points are relative, so shift the whole path to (x, y).
-      return (
-        <path d={pointsToPath(shape.points)} transform={`translate(${shape.x} ${shape.y})`} {...stroke} />
-      )
+      return <path d={penPath(shape, !isDraft)} fill={shape.color} transform={`translate(${shape.x} ${shape.y})`} />
 
     case 'rect':
       return <rect x={shape.x} y={shape.y} width={shape.width} height={shape.height} rx={6} {...stroke} />
@@ -48,10 +75,10 @@ export function ShapeView({ shape }: { shape: Shape }) {
           fill={shape.color}
           fontSize={shape.fontSize}
           dominantBaseline="hanging" // makes y the top of the text, not its baseline
-          className="font-sans font-semibold select-none"
+          className="font-sans font-semibold"
         >
           {shape.text}
         </text>
       )
   }
-}
+})
