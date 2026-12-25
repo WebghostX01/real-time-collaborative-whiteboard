@@ -20,6 +20,7 @@ interface CanvasProps {
   setSelectedIds: (ids: string[]) => void
   dispatch: Dispatch<BoardAction>
   onMove: (ids: string[], dx: number, dy: number) => void
+  onResize: (shapes: Shape[]) => void
 }
 
 /** An open text box: new text, or an existing text shape being edited. */
@@ -36,7 +37,7 @@ interface Editing {
  * The board: one full-screen SVG. The screen is just a picture of the
  * `shapes` array, plus the draft, the selection and the text box.
  */
-export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, setSelectedIds, dispatch, onMove }: CanvasProps) {
+export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, setSelectedIds, dispatch, onMove, onResize }: CanvasProps) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const fontSize = fontSizeFor(strokeWidth)
 
@@ -56,6 +57,7 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, 
     selectedIds,
     setSelectedIds,
     onMove,
+    onResize,
     onEditText: (shape) => {
       setSelectedIds([shape.id])
       setEditing({ x: shape.x, y: shape.y, color: shape.color, fontSize: shape.fontSize, shape })
@@ -98,12 +100,13 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, 
   }
 
   const selectedSet = new Set(selectedIds)
-  const selected = shapes.filter((s) => selectedSet.has(s.id))
-  const hovered = select.hoverId ? (shapes.find((s) => s.id === select.hoverId) ?? null) : null
   const offset = select.dragOffset
+  // During a resize, the preview copies stand in for the real shapes.
+  const previewById = new Map(select.preview?.map((s) => [s.id, s] as const))
+  const selected = select.preview ?? shapes.filter((s) => selectedSet.has(s.id))
 
   const isEmpty = shapes.length === 0 && !drawing.draft && !editing
-  const cursor = tool === 'select' && hovered ? 'move' : TOOLS.find((t) => t.id === tool)?.cursor
+  const cursor = (tool === 'select' && select.cursor) || TOOLS.find((t) => t.id === tool)?.cursor
 
   return (
     <div className="relative h-full w-full overflow-hidden">
@@ -131,12 +134,12 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, 
               </g>
             )
           }
-          return <ShapeView key={shape.id} shape={shape} />
+          return <ShapeView key={shape.id} shape={previewById.get(shape.id) ?? shape} />
         })}
         {drawing.draft && <ShapeView shape={drawing.draft} isDraft />}
 
         {tool === 'select' && !editing && (
-          <SelectionOverlay selected={selected} hovered={hovered} dragOffset={offset} marquee={select.marquee} />
+          <SelectionOverlay selected={selected} hovered={select.hovered} dragOffset={offset} marquee={select.marquee} />
         )}
       </svg>
 

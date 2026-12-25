@@ -1,7 +1,9 @@
 import { useMemo, useReducer, useState } from 'react'
+import type { Shape } from '@shared/types'
 import { Canvas } from './components/Canvas'
 import { Toolbar } from './components/Toolbar'
 import { useShortcuts } from './hooks/useShortcuts'
+import { geometryChanges } from './lib/resize'
 import { COLORS, WIDTHS, type Tool } from './lib/tools'
 import { boardReducer, initialBoardState } from './store/boardReducer'
 
@@ -33,6 +35,14 @@ export default function App() {
     for (const id of ids) {
       const shape = board.shapes.find((s) => s.id === id)
       if (shape) dispatch({ type: 'shape:update', id, changes: { x: shape.x + dx, y: shape.y + dy }, updatedAt })
+    }
+  }
+
+  /** Applies a finished resize: one update per shape, carrying only its geometry. */
+  function resizeShapes(resized: Shape[]) {
+    const updatedAt = Date.now()
+    for (const shape of resized) {
+      dispatch({ type: 'shape:update', id: shape.id, changes: geometryChanges(shape), updatedAt })
     }
   }
 
@@ -71,6 +81,7 @@ export default function App() {
         setSelectedIds={setSelectedIds}
         dispatch={dispatch}
         onMove={moveShapes}
+        onResize={resizeShapes}
       />
     </main>
   )
