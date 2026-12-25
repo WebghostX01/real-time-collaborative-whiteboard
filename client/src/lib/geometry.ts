@@ -18,6 +18,84 @@ export function isFarEnough(last: Point, next: Point, minDistance = 1): boolean 
   return Math.hypot(next[0] - last[0], next[1] - last[1]) >= minDistance
 }
 
+/** Modifier keys held while dragging out a shape. */
+export interface Modifiers {
+  /** Rect/ellipse: keep it square. Line: snap to 15° steps. */
+  shift: boolean
+  /** Draw outward from the start point as the centre. */
+  alt: boolean
+}
+
+export interface Box {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+type Vec = [number, number]
+
+/** -1 or 1. Unlike Math.sign, never 0, so a zero-size drag still has a direction. */
+const direction = (n: number) => (n < 0 ? -1 : 1)
+
+/**
+ * The box for a rect or ellipse dragged from `start` to `end`.
+ * Width and height are always positive: dragging up or left moves x/y
+ * instead of producing a negative size.
+ */
+export function dragBox(start: Vec, end: Vec, mods: Modifiers): Box {
+  let dx = end[0] - start[0]
+  let dy = end[1] - start[1]
+
+  if (mods.shift) {
+    const size = Math.max(Math.abs(dx), Math.abs(dy))
+    dx = direction(dx) * size
+    dy = direction(dy) * size
+  }
+
+  if (mods.alt) {
+    // The start point is the centre, so the box reaches out in both directions.
+    return { x: start[0] - Math.abs(dx), y: start[1] - Math.abs(dy), width: Math.abs(dx) * 2, height: Math.abs(dy) * 2 }
+  }
+
+  return {
+    x: Math.min(start[0], start[0] + dx),
+    y: Math.min(start[1], start[1] + dy),
+    width: Math.abs(dx),
+    height: Math.abs(dy),
+  }
+}
+
+const SNAP_ANGLE = Math.PI / 12 // 15°
+
+/**
+ * The line dragged from `start` to `end`, as a start point plus an offset.
+ * Width and height may be negative here: for a line they hold its direction.
+ */
+export function dragLine(start: Vec, end: Vec, mods: Modifiers): Box {
+  let dx = end[0] - start[0]
+  let dy = end[1] - start[1]
+
+  if (mods.shift) {
+    const length = Math.hypot(dx, dy)
+    const angle = Math.round(Math.atan2(dy, dx) / SNAP_ANGLE) * SNAP_ANGLE
+    dx = Math.cos(angle) * length
+    dy = Math.sin(angle) * length
+  }
+
+  if (mods.alt) {
+    return { x: start[0] - dx, y: start[1] - dy, width: dx * 2, height: dy * 2 }
+  }
+  return { x: start[0], y: start[1], width: dx, height: dy }
+}
+
+/** Shapes smaller than this (in px) count as an accidental click and are discarded. */
+export const MIN_SHAPE_SIZE = 3
+
+export function isTooSmall(box: Box): boolean {
+  return Math.hypot(box.width, box.height) < MIN_SHAPE_SIZE
+}
+
 const average = (a: number, b: number) => (a + b) / 2
 
 /**

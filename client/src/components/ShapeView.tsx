@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { getStroke } from 'perfect-freehand'
 import type { PenShape, Shape } from '@shared/types'
 import { outlineToSvgPath } from '../lib/geometry'
+import { TEXT_LINE_HEIGHT } from '../lib/tools'
 
 /**
  * Builds the ink outline for a pen stroke. perfect-freehand returns a polygon
@@ -12,7 +13,9 @@ function penPath(shape: PenShape, complete: boolean): string {
   // Our points have an optional third value; the library wants plain number
   // arrays. At runtime they're identical (pressure is absent, never undefined).
   const outline = getStroke(shape.points as number[][], {
-    size: shape.strokeWidth,
+    // Ink is filled, not stroked, and thins out under low pressure, so it needs
+    // more width than a rect outline to look equally heavy.
+    size: shape.strokeWidth * 2,
     thinning: 0.6, // how much pressure changes the width
     smoothing: 0.5, // how soft the edges are
     streamline: 0.5, // how much to steady a shaky hand
@@ -67,18 +70,24 @@ export const ShapeView = memo(function ShapeView({ shape, isDraft = false }: Sha
     case 'line':
       return <line x1={shape.x} y1={shape.y} x2={shape.x + shape.width} y2={shape.y + shape.height} {...stroke} />
 
-    case 'text':
+    case 'text': {
+      // SVG has no automatic line breaks: each line is its own <tspan>,
+      // spaced like the HTML editor so text doesn't jump when you finish typing.
+      const lineHeight = shape.fontSize * TEXT_LINE_HEIGHT
       return (
-        <text
-          x={shape.x}
-          y={shape.y}
-          fill={shape.color}
-          fontSize={shape.fontSize}
-          dominantBaseline="hanging" // makes y the top of the text, not its baseline
-          className="font-sans font-semibold"
-        >
-          {shape.text}
+        <text fill={shape.color} fontSize={shape.fontSize} className="font-sans font-semibold whitespace-pre">
+          {shape.text.split('\n').map((line, i) => (
+            <tspan
+              key={i}
+              x={shape.x}
+              y={shape.y + i * lineHeight + lineHeight / 2}
+              dominantBaseline="central" // y is the middle of the line, like in the HTML line box
+            >
+              {line}
+            </tspan>
+          ))}
         </text>
       )
+    }
   }
 })
