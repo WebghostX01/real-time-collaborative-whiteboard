@@ -1,10 +1,13 @@
-import { Circle, Pencil, Slash, Square, Type, type LucideIcon } from 'lucide-react'
+import { Circle, MousePointer2, Pencil, Slash, Square, Type, type LucideIcon } from 'lucide-react'
 
 /**
  * Every tool is described ONCE here. The toolbar, keyboard shortcuts,
  * tooltips and cursors all read from this list, so they can't drift apart.
  */
-export type Tool = 'pen' | 'rect' | 'ellipse' | 'line' | 'text'
+export type Tool = 'select' | 'pen' | 'rect' | 'ellipse' | 'line' | 'text'
+
+/** Tools that create shapes (everything except select). */
+export type DrawTool = Exclude<Tool, 'select'>
 
 /** Tools you use by dragging out a box or line. */
 export type DragTool = Extract<Tool, 'rect' | 'ellipse' | 'line'>
@@ -20,6 +23,7 @@ export interface ToolDef {
 }
 
 export const TOOLS: ToolDef[] = [
+  { id: 'select', label: 'Select', shortcut: 'V', icon: MousePointer2, cursor: 'default' },
   { id: 'pen', label: 'Pen', shortcut: 'P', icon: Pencil, cursor: 'crosshair' },
   { id: 'rect', label: 'Rectangle', shortcut: 'R', icon: Square, cursor: 'crosshair' },
   { id: 'ellipse', label: 'Ellipse', shortcut: 'E', icon: Circle, cursor: 'crosshair' },

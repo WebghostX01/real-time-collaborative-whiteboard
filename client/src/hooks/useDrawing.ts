@@ -86,7 +86,7 @@ export function useDrawing({ tool, color, strokeWidth, userId, onCommit, onTextS
   }, [])
 
   function onPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
-    if (disabled || active.current) return // busy, or a second finger landed
+    if (tool === 'select' || disabled || active.current) return // not drawing, busy, or a second finger landed
     if (e.pointerType === 'mouse' && e.button !== 0) return // left button only
 
     const rect = e.currentTarget.getBoundingClientRect()

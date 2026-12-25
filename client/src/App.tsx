@@ -1,4 +1,4 @@
-import { useReducer, useState } from 'react'
+import { useMemo, useReducer, useState } from 'react'
 import { Canvas } from './components/Canvas'
 import { Toolbar } from './components/Toolbar'
 import { useShortcuts } from './hooks/useShortcuts'
@@ -10,11 +10,46 @@ const USER_ID = 'local'
 
 export default function App() {
   const [board, dispatch] = useReducer(boardReducer, initialBoardState)
-  const [tool, setTool] = useState<Tool>('pen')
+  const [tool, setToolState] = useState<Tool>('pen')
   const [color, setColor] = useState<string>(COLORS[0].value)
   const [strokeWidth, setStrokeWidth] = useState<number>(WIDTHS[1].value)
 
-  useShortcuts({ onTool: setTool, onColor: setColor })
+  // Selection is local UI state: never saved, never sent to other users.
+  const [rawSelectedIds, setSelectedIds] = useState<string[]>([])
+  // Drop ids whose shapes no longer exist (deleted here, or by someone else in Phase 2).
+  const selectedIds = useMemo(() => {
+    const ids = new Set(board.shapes.map((s) => s.id))
+    return rawSelectedIds.filter((id) => ids.has(id))
+  }, [board.shapes, rawSelectedIds])
+
+  function setTool(next: Tool) {
+    setToolState(next)
+    if (next !== 'select') setSelectedIds([]) // picking a drawing tool leaves select mode
+  }
+
+  /** One update per shape, so each move is a single change for undo and sync. */
+  function moveShapes(ids: string[], dx: number, dy: number) {
+    const updatedAt = Date.now()
+    for (const id of ids) {
+      const shape = board.shapes.find((s) => s.id === id)
+      if (shape) dispatch({ type: 'shape:update', id, changes: { x: shape.x + dx, y: shape.y + dy }, updatedAt })
+    }
+  }
+
+  useShortcuts({
+    onTool: setTool,
+    onColor: setColor,
+    onDelete: () => {
+      for (const id of selectedIds) dispatch({ type: 'shape:delete', id })
+      setSelectedIds([])
+    },
+    onEscape: () => setSelectedIds([]),
+    onSelectAll: () => {
+      setToolState('select')
+      setSelectedIds(board.shapes.map((s) => s.id))
+    },
+    onNudge: (dx, dy) => moveShapes(selectedIds, dx, dy),
+  })
 
   return (
     <main className="h-full">
@@ -32,7 +67,10 @@ export default function App() {
         color={color}
         strokeWidth={strokeWidth}
         userId={USER_ID}
-        onCommit={(shape) => dispatch({ type: 'shape:add', shape })}
+        selectedIds={selectedIds}
+        setSelectedIds={setSelectedIds}
+        dispatch={dispatch}
+        onMove={moveShapes}
       />
     </main>
   )

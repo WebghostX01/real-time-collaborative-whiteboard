@@ -47,11 +47,17 @@ export interface LineShape extends BaseShape {
   height: number
 }
 
-/** Text whose top-left corner is at (x, y). */
+/**
+ * Text whose top-left corner is at (x, y). Width and height are measured
+ * when the text is committed, so its bounds can be worked out from data
+ * alone (for selection now, and server-side validation later).
+ */
 export interface TextShape extends BaseShape {
   type: 'text'
   text: string
   fontSize: number
+  width: number
+  height: number
 }
 
 /**

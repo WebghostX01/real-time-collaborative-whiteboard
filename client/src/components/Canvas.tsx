@@ -1,8 +1,12 @@
-import { useState } from 'react'
-import type { Shape } from '@shared/types'
+import { useState, type Dispatch } from 'react'
+import type { Shape, TextShape } from '@shared/types'
 import { useDrawing } from '../hooks/useDrawing'
+import { useSelectTool } from '../hooks/useSelectTool'
 import { createId } from '../lib/id'
+import { measureText } from '../lib/measureText'
 import { fontSizeFor, TEXT_LINE_HEIGHT, TOOLS, type Tool } from '../lib/tools'
+import type { BoardAction } from '../store/boardReducer'
+import { SelectionOverlay } from './SelectionOverlay'
 import { ShapeView } from './ShapeView'
 import { TextEditor } from './TextEditor'
 
@@ -12,55 +16,99 @@ interface CanvasProps {
   color: string
   strokeWidth: number
   userId: string
-  onCommit: (shape: Shape) => void
+  selectedIds: string[]
+  setSelectedIds: (ids: string[]) => void
+  dispatch: Dispatch<BoardAction>
+  onMove: (ids: string[], dx: number, dy: number) => void
+}
+
+/** An open text box: new text, or an existing text shape being edited. */
+interface Editing {
+  x: number
+  y: number
+  color: string
+  fontSize: number
+  /** Set when editing an existing shape. */
+  shape?: TextShape
 }
 
 /**
  * The board: one full-screen SVG. The screen is just a picture of the
- * `shapes` array, plus the draft while you are drawing.
+ * `shapes` array, plus the draft, the selection and the text box.
  */
-export function Canvas({ shapes, tool, color, strokeWidth, userId, onCommit }: CanvasProps) {
-  /** Where the text box is open, if it is. */
-  const [editing, setEditing] = useState<{ x: number; y: number } | null>(null)
+export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, setSelectedIds, dispatch, onMove }: CanvasProps) {
+  const [editing, setEditing] = useState<Editing | null>(null)
   const fontSize = fontSizeFor(strokeWidth)
 
-  const { draft, handlers } = useDrawing({
+  const drawing = useDrawing({
     tool,
     color,
     strokeWidth,
     userId,
-    onCommit,
+    onCommit: (shape) => dispatch({ type: 'shape:add', shape }),
     // Centre the first line on the click point instead of hanging below it.
-    onTextStart: (x, y) => setEditing({ x, y: y - (fontSize * TEXT_LINE_HEIGHT) / 2 }),
+    onTextStart: (x, y) => setEditing({ x, y: y - (fontSize * TEXT_LINE_HEIGHT) / 2, color, fontSize }),
     disabled: editing !== null,
   })
 
-  function finishText(text: string) {
+  const select = useSelectTool({
+    shapes,
+    selectedIds,
+    setSelectedIds,
+    onMove,
+    onEditText: (shape) => {
+      setSelectedIds([shape.id])
+      setEditing({ x: shape.x, y: shape.y, color: shape.color, fontSize: shape.fontSize, shape })
+    },
+    disabled: editing !== null,
+  })
+
+  function finishText(raw: string) {
     const at = editing
     setEditing(null)
-    const clean = text.replace(/\s+$/, '') // drop trailing blank lines
-    if (!at || clean.trim() === '') return // nothing typed: no empty shape
-    onCommit({
-      id: createId(),
-      type: 'text',
-      x: at.x,
-      y: at.y,
-      text: clean,
-      fontSize,
-      color,
-      strokeWidth,
-      updatedAt: Date.now(),
-      updatedBy: userId,
+    if (!at) return
+    const text = raw.replace(/\s+$/, '') // drop trailing blank lines
+    const empty = text.trim() === ''
+
+    if (at.shape) {
+      // Editing: clearing the text deletes the shape; unchanged text does nothing.
+      if (empty) dispatch({ type: 'shape:delete', id: at.shape.id })
+      else if (text !== at.shape.text)
+        dispatch({ type: 'shape:update', id: at.shape.id, changes: { text, ...measureText(text, at.fontSize) }, updatedAt: Date.now() })
+      return
+    }
+
+    if (empty) return // nothing typed: no empty shape
+    dispatch({
+      type: 'shape:add',
+      shape: {
+        id: createId(),
+        type: 'text',
+        x: at.x,
+        y: at.y,
+        text,
+        fontSize: at.fontSize,
+        ...measureText(text, at.fontSize),
+        color: at.color,
+        strokeWidth,
+        updatedAt: Date.now(),
+        updatedBy: userId,
+      },
     })
   }
 
-  const isEmpty = shapes.length === 0 && !draft && !editing
-  const cursor = TOOLS.find((t) => t.id === tool)?.cursor
+  const selectedSet = new Set(selectedIds)
+  const selected = shapes.filter((s) => selectedSet.has(s.id))
+  const hovered = select.hoverId ? (shapes.find((s) => s.id === select.hoverId) ?? null) : null
+  const offset = select.dragOffset
+
+  const isEmpty = shapes.length === 0 && !drawing.draft && !editing
+  const cursor = tool === 'select' && hovered ? 'move' : TOOLS.find((t) => t.id === tool)?.cursor
 
   return (
     <div className="relative h-full w-full overflow-hidden">
       <svg
-        {...handlers}
+        {...(tool === 'select' ? select.handlers : drawing.handlers)}
         className="block h-full w-full touch-none select-none"
         style={{ cursor }}
         role="img"
@@ -73,14 +121,36 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, onCommit }: C
         </defs>
         <rect width="100%" height="100%" fill="url(#dot-grid)" />
 
-        {shapes.map((shape) => (
-          // `key` must be stable and unique: the shape id is exactly that.
-          <ShapeView key={shape.id} shape={shape} />
-        ))}
-        {draft && <ShapeView shape={draft} isDraft />}
+        {shapes.map((shape) => {
+          if (editing?.shape?.id === shape.id) return null // the text box stands in for it
+          // While dragging, selected shapes are only shifted on screen; the data changes on release.
+          if (offset && selectedSet.has(shape.id)) {
+            return (
+              <g key={shape.id} transform={`translate(${offset[0]} ${offset[1]})`}>
+                <ShapeView shape={shape} />
+              </g>
+            )
+          }
+          return <ShapeView key={shape.id} shape={shape} />
+        })}
+        {drawing.draft && <ShapeView shape={drawing.draft} isDraft />}
+
+        {tool === 'select' && !editing && (
+          <SelectionOverlay selected={selected} hovered={hovered} dragOffset={offset} marquee={select.marquee} />
+        )}
       </svg>
 
-      {editing && <TextEditor x={editing.x} y={editing.y} color={color} fontSize={fontSize} onDone={finishText} />}
+      {editing && (
+        <TextEditor
+          key={editing.shape?.id ?? 'new'}
+          x={editing.x}
+          y={editing.y}
+          color={editing.color}
+          fontSize={editing.fontSize}
+          initialText={editing.shape?.text}
+          onDone={finishText}
+        />
+      )}
 
       {/* Empty state: a quiet hint that disappears as soon as you draw. */}
       <p

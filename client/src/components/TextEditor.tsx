@@ -6,6 +6,8 @@ interface TextEditorProps {
   y: number
   color: string
   fontSize: number
+  /** Existing text when editing a shape; empty for new text. */
+  initialText?: string
   /** Called once when editing ends, with whatever was typed (maybe empty). */
   onDone: (text: string) => void
 }
@@ -17,13 +19,27 @@ interface TextEditorProps {
  *
  * Enter adds a line. Escape, or clicking anywhere else, finishes.
  */
-export function TextEditor({ x, y, color, fontSize, onDone }: TextEditorProps) {
+export function TextEditor({ x, y, color, fontSize, initialText = '', onDone }: TextEditorProps) {
   const ref = useRef<HTMLDivElement>(null)
   // Escape triggers blur, and unmounting can too: make sure we finish only once.
   const finished = useRef(false)
 
   useEffect(() => {
-    ref.current?.focus()
+    const el = ref.current
+    if (!el) return
+    // The box is uncontrolled (React doesn't manage its text), so fill it once on open.
+    el.innerText = initialText
+    el.focus()
+    if (initialText) {
+      // Editing existing text: select it all, so typing replaces it and arrows move the caret.
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+    }
+    // Run once on open: later changes to initialText must not overwrite what's being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   function finish() {
