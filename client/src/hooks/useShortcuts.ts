@@ -7,6 +7,8 @@ interface ShortcutHandlers {
   onDelete: () => void
   onEscape: () => void
   onSelectAll: () => void
+  onUndo: () => void
+  onRedo: () => void
   /** Move the selection by (dx, dy) px. */
   onNudge: (dx: number, dy: number) => void
 }
@@ -37,10 +39,26 @@ export function useShortcuts(handlers: ShortcutHandlers) {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      // While typing, the text box handles its own keys, including its own undo.
       if (isTyping(e.target)) return
       const h = latest.current
+      const mod = e.ctrlKey || e.metaKey
+      const key = e.key.toLowerCase()
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      // Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo (⌘ on Mac).
+      if (mod && key === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) h.onRedo()
+        else h.onUndo()
+        return
+      }
+      if (mod && key === 'y') {
+        e.preventDefault()
+        h.onRedo()
+        return
+      }
+
+      if (mod && key === 'a') {
         e.preventDefault() // otherwise the browser selects all text on the page
         h.onSelectAll()
         return

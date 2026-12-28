@@ -11,6 +11,24 @@
   --color-muted: #71717a;    /* secondary text */
   --color-line: #e4e4e7;     /* borders */
   --color-accent: #6366f1;   /* active tool, focus rings */
+  --color-accent-soft: #a5b4fc; /* accent on dark surfaces (toasts) */
+}
+
+/* Toasts slide up and fade in. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
 }
 
 html,

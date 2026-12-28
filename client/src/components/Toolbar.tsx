@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { COLORS, TOOLS, WIDTHS, type Tool } from '../lib/tools'
+import { Tooltip } from './Tooltip'
 
 interface ToolbarProps {
   tool: Tool
@@ -14,19 +15,6 @@ interface ToolbarProps {
 const TOOL_SLOT = 40
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
-
-/** Hover/focus label with its keyboard shortcut. Desktop only: touch has no hover. */
-function Tooltip({ label, shortcut }: { label: string; shortcut: string }) {
-  return (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute top-full left-1/2 mt-2.5 hidden -translate-x-1/2 items-center gap-1.5 rounded-md bg-ink px-2 py-1 text-xs font-medium whitespace-nowrap text-white opacity-0 transition-opacity group-hover:opacity-100 group-hover:delay-300 group-focus-visible:opacity-100 sm:flex"
-    >
-      {label}
-      <kbd className="rounded bg-white/15 px-1 font-sans text-[10px] leading-4">{shortcut}</kbd>
-    </span>
-  )
-}
 
 function Divider() {
   return <div aria-hidden className="mx-1 h-6 w-px shrink-0 bg-line" />

@@ -10,7 +10,8 @@ export interface BoardState {
  * dispatched exactly like a local one, so there is only one code path to get right.
  */
 export type BoardAction =
-  | { type: 'shape:add'; shape: Shape }
+  /** `index` puts the shape at that position in the stack (used to undo a delete); default is on top. */
+  | { type: 'shape:add'; shape: Shape; index?: number }
   | { type: 'shape:update'; id: string; changes: ShapeChanges; updatedAt: number }
   | { type: 'shape:delete'; id: string }
   | { type: 'board:clear' }
@@ -28,7 +29,8 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       // Ignore a shape we already have. That makes "add" safe to receive twice,
       // which will matter once the network can deliver the same event again.
       if (state.shapes.some((s) => s.id === action.shape.id)) return state
-      return { shapes: [...state.shapes, action.shape] }
+      if (action.index === undefined) return { shapes: [...state.shapes, action.shape] }
+      return { shapes: state.shapes.toSpliced(action.index, 0, action.shape) }
 
     case 'shape:update': {
       const target = state.shapes.find((s) => s.id === action.id)

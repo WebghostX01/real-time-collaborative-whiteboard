@@ -1,4 +1,4 @@
-import { useState, type Dispatch } from 'react'
+import { useState } from 'react'
 import type { Shape, TextShape } from '@shared/types'
 import { useDrawing } from '../hooks/useDrawing'
 import { useSelectTool } from '../hooks/useSelectTool'
@@ -18,7 +18,8 @@ interface CanvasProps {
   userId: string
   selectedIds: string[]
   setSelectedIds: (ids: string[]) => void
-  dispatch: Dispatch<BoardAction>
+  /** Applies changes as one undo step. */
+  apply: (actions: BoardAction[]) => void
   onMove: (ids: string[], dx: number, dy: number) => void
   onResize: (shapes: Shape[]) => void
 }
@@ -37,7 +38,7 @@ interface Editing {
  * The board: one full-screen SVG. The screen is just a picture of the
  * `shapes` array, plus the draft, the selection and the text box.
  */
-export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, setSelectedIds, dispatch, onMove, onResize }: CanvasProps) {
+export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, setSelectedIds, apply, onMove, onResize }: CanvasProps) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const fontSize = fontSizeFor(strokeWidth)
 
@@ -46,7 +47,7 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, 
     color,
     strokeWidth,
     userId,
-    onCommit: (shape) => dispatch({ type: 'shape:add', shape }),
+    onCommit: (shape) => apply([{ type: 'shape:add', shape }]),
     // Centre the first line on the click point instead of hanging below it.
     onTextStart: (x, y) => setEditing({ x, y: y - (fontSize * TEXT_LINE_HEIGHT) / 2, color, fontSize }),
     disabled: editing !== null,
@@ -74,29 +75,31 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, 
 
     if (at.shape) {
       // Editing: clearing the text deletes the shape; unchanged text does nothing.
-      if (empty) dispatch({ type: 'shape:delete', id: at.shape.id })
+      if (empty) apply([{ type: 'shape:delete', id: at.shape.id }])
       else if (text !== at.shape.text)
-        dispatch({ type: 'shape:update', id: at.shape.id, changes: { text, ...measureText(text, at.fontSize) }, updatedAt: Date.now() })
+        apply([{ type: 'shape:update', id: at.shape.id, changes: { text, ...measureText(text, at.fontSize) }, updatedAt: Date.now() }])
       return
     }
 
     if (empty) return // nothing typed: no empty shape
-    dispatch({
-      type: 'shape:add',
-      shape: {
-        id: createId(),
-        type: 'text',
-        x: at.x,
-        y: at.y,
-        text,
-        fontSize: at.fontSize,
-        ...measureText(text, at.fontSize),
-        color: at.color,
-        strokeWidth,
-        updatedAt: Date.now(),
-        updatedBy: userId,
+    apply([
+      {
+        type: 'shape:add',
+        shape: {
+          id: createId(),
+          type: 'text',
+          x: at.x,
+          y: at.y,
+          text,
+          fontSize: at.fontSize,
+          ...measureText(text, at.fontSize),
+          color: at.color,
+          strokeWidth,
+          updatedAt: Date.now(),
+          updatedBy: userId,
+        },
       },
-    })
+    ])
   }
 
   const selectedSet = new Set(selectedIds)
@@ -161,7 +164,7 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, 
           isEmpty ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        Draw anywhere to start
+        {tool === 'select' ? 'Pick a tool to start drawing' : 'Draw anywhere to start'}
       </p>
     </div>
   )

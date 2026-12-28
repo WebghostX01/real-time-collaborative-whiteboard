@@ -1,0 +1,2 @@
+/** "Ctrl+" on Windows and Linux, "⌘" on Apple devices: for showing shortcuts in tooltips. */
+export const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl+'

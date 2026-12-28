@@ -35,6 +35,12 @@ describe('boardReducer', () => {
       expect(next).toBe(state)
     })
 
+    it('inserts at a given position in the stack', () => {
+      const state = withShapes(rect({ id: 'a' }), rect({ id: 'c' }))
+      const next = boardReducer(state, { type: 'shape:add', shape: rect({ id: 'b' }), index: 1 })
+      expect(next.shapes.map((s) => s.id)).toEqual(['a', 'b', 'c'])
+    })
+
     it('never mutates the previous state', () => {
       const state = withShapes(rect())
       const next = boardReducer(state, { type: 'shape:add', shape: rect({ id: 'b' }) })
