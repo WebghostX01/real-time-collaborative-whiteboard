@@ -10,8 +10,8 @@ function rect(id: string, overrides: Partial<Shape> = {}): Shape {
 /** Runs a sequence of history actions from a starting state. */
 const run = (state: HistoryState, ...actions: HistoryAction[]) => actions.reduce(historyReducer, state)
 const apply = (actions: BoardAction[], time = 10, mergeKey?: string): HistoryAction => ({ type: 'apply', actions, time, mergeKey })
-const undo = (time = 100): HistoryAction => ({ type: 'undo', time })
-const redo = (time = 200): HistoryAction => ({ type: 'redo', time })
+const undo = (time = 100): HistoryAction => ({ type: 'undo', time, userId: 'me' })
+const redo = (time = 200): HistoryAction => ({ type: 'redo', time, userId: 'me' })
 const ids = (s: HistoryState) => s.board.shapes.map((shape) => shape.id)
 
 describe('history: add and delete', () => {
@@ -37,22 +37,22 @@ describe('history: add and delete', () => {
 describe('history: updates', () => {
   it('undo restores only the changed fields', () => {
     const start = initialHistory([rect('a', { x: 5, color: '#f00' })])
-    const moved = run(start, apply([{ type: 'shape:update', id: 'a', changes: { x: 50 }, updatedAt: 10 }]))
+    const moved = run(start, apply([{ type: 'shape:update', id: 'a', changes: { x: 50 }, updatedAt: 10, updatedBy: 'me' }]))
     const back = run(moved, undo())
     expect(back.board.shapes[0]).toMatchObject({ x: 5, color: '#f00' })
   })
 
   it('stamps an undo with the time it happens, so last-write-wins accepts it', () => {
     const start = initialHistory([rect('a')])
-    const s = run(start, apply([{ type: 'shape:update', id: 'a', changes: { x: 50 }, updatedAt: 10 }]), undo(500))
+    const s = run(start, apply([{ type: 'shape:update', id: 'a', changes: { x: 50 }, updatedAt: 10, updatedBy: 'me' }]), undo(500))
     expect(s.board.shapes[0].updatedAt).toBe(500)
   })
 
   it('undoes a group move in one step', () => {
     const start = initialHistory([rect('a'), rect('b')])
     const move: BoardAction[] = [
-      { type: 'shape:update', id: 'a', changes: { x: 20 }, updatedAt: 10 },
-      { type: 'shape:update', id: 'b', changes: { x: 20 }, updatedAt: 10 },
+      { type: 'shape:update', id: 'a', changes: { x: 20 }, updatedAt: 10, updatedBy: 'me' },
+      { type: 'shape:update', id: 'b', changes: { x: 20 }, updatedAt: 10, updatedBy: 'me' },
     ]
     const s = run(start, apply(move), undo())
     expect(s.board.shapes.map((shape) => shape.x)).toEqual([0, 0])
@@ -90,7 +90,7 @@ describe('history: stacks', () => {
 })
 
 describe('history: merging', () => {
-  const nudge = (time: number): HistoryAction => apply([{ type: 'shape:update', id: 'a', changes: { x: time }, updatedAt: time }], time, 'nudge:a')
+  const nudge = (time: number): HistoryAction => apply([{ type: 'shape:update', id: 'a', changes: { x: time }, updatedAt: time, updatedBy: 'me' }], time, 'nudge:a')
 
   it('merges quick repeats with the same key into one step', () => {
     const s = run(initialHistory([rect('a')]), nudge(10), nudge(20), nudge(30))

@@ -1,3 +1,5 @@
+import { LIMITS } from '../../shared/limits.ts'
+
 // All settings come from environment variables (a .env file locally, the host's
 // settings in production), so no secret or URL is ever hardcoded.
 
@@ -20,4 +22,6 @@ export const config = {
   clientOrigin: clientOrigin(),
   /** Largest socket message accepted, in bytes. Stops one giant payload from hogging the server. */
   maxMessageBytes: 1_000_000,
+  /** Shapes allowed on one board (a setting, so tests can use a small number). */
+  maxShapesPerBoard: Number(process.env.MAX_SHAPES_PER_BOARD ?? LIMITS.maxShapesPerBoard),
 }

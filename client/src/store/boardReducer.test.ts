@@ -52,20 +52,33 @@ describe('boardReducer', () => {
   describe('shape:update', () => {
     it('merges changes into the matching shape', () => {
       const state = withShapes(rect(), rect({ id: 'b' }))
-      const next = boardReducer(state, { type: 'shape:update', id: 'a', changes: { x: 50 }, updatedAt: 200 })
-      expect(next.shapes[0]).toMatchObject({ id: 'a', x: 50, updatedAt: 200 })
+      const next = boardReducer(state, { type: 'shape:update', id: 'a', changes: { x: 50 }, updatedAt: 200, updatedBy: 'me' })
+      expect(next.shapes[0]).toMatchObject({ id: 'a', x: 50, updatedAt: 200, updatedBy: 'me' })
       expect(next.shapes[1]).toBe(state.shapes[1]) // untouched shapes keep their identity
     })
 
     it('drops an update older than the current shape (last-write-wins)', () => {
-      const state = withShapes(rect({ updatedAt: 300 }))
-      const next = boardReducer(state, { type: 'shape:update', id: 'a', changes: { x: 50 }, updatedAt: 200 })
+      const state = withShapes(rect({ updatedAt: 300, updatedBy: 'me' }))
+      const next = boardReducer(state, { type: 'shape:update', id: 'a', changes: { x: 50 }, updatedAt: 200, updatedBy: 'me' })
       expect(next).toBe(state)
+    })
+
+    it('breaks an exact timestamp tie by user id, so every client settles on the same winner', () => {
+      // Two users update the same shape at the same millisecond. Whichever
+      // order the updates arrive in, the higher user id ('bob') wins.
+      const start = withShapes(rect({ updatedAt: 100, updatedBy: 'x' }))
+      const fromAnn = { type: 'shape:update', id: 'a', changes: { x: 1 }, updatedAt: 500, updatedBy: 'ann' } as const
+      const fromBob = { type: 'shape:update', id: 'a', changes: { x: 2 }, updatedAt: 500, updatedBy: 'bob' } as const
+
+      const annFirst = boardReducer(boardReducer(start, fromAnn), fromBob)
+      const bobFirst = boardReducer(boardReducer(start, fromBob), fromAnn)
+      expect(annFirst.shapes[0].x).toBe(2)
+      expect(bobFirst.shapes[0].x).toBe(2)
     })
 
     it('ignores an update for a shape that does not exist', () => {
       const state = withShapes(rect())
-      const next = boardReducer(state, { type: 'shape:update', id: 'missing', changes: { x: 50 }, updatedAt: 200 })
+      const next = boardReducer(state, { type: 'shape:update', id: 'missing', changes: { x: 50 }, updatedAt: 200, updatedBy: 'me' })
       expect(next).toBe(state)
     })
   })

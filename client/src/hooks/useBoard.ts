@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import type { Shape } from '@shared/types'
+import { now } from '../lib/clock'
 import { loadShapes, saveShapes } from '../lib/storage'
 import type { BoardAction } from '../store/boardReducer'
 import { historyReducer, initialHistory } from '../store/history'
@@ -11,7 +12,7 @@ const SAVE_DELAY_MS = 300
  * One board: its shapes, undo history, outbox and local copy.
  * Every local change goes through `apply`, so every change is undoable and gets sent.
  */
-export function useBoard(boardId: string) {
+export function useBoard(boardId: string, userId: string) {
   // Lazy initial state: read the local copy once, not on every render.
   const [state, dispatch] = useReducer(historyReducer, boardId, (id) => initialHistory(loadShapes(id)))
   const shapes = state.board.shapes
@@ -32,12 +33,13 @@ export function useBoard(boardId: string) {
   }, [boardId])
 
   /** Applies local changes as ONE undo step. `mergeKey` merges quick repeats (e.g. nudges) into one step. */
+  // Times are server time (see clock.ts), so they compare fairly with other people's.
   const apply = useCallback((actions: BoardAction[], mergeKey?: string) => {
-    if (actions.length > 0) dispatch({ type: 'apply', actions, mergeKey, time: Date.now() })
+    if (actions.length > 0) dispatch({ type: 'apply', actions, mergeKey, time: now() })
   }, [])
 
-  const undo = useCallback(() => dispatch({ type: 'undo', time: Date.now() }), [])
-  const redo = useCallback(() => dispatch({ type: 'redo', time: Date.now() }), [])
+  const undo = useCallback(() => dispatch({ type: 'undo', time: now(), userId }), [userId])
+  const redo = useCallback(() => dispatch({ type: 'redo', time: now(), userId }), [userId])
 
   /** A change from another user: applied without touching your undo history, and never sent back. */
   const applyRemote = useCallback((action: BoardAction) => dispatch({ type: 'remote', action }), [])

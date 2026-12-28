@@ -1,5 +1,5 @@
 import type { Shape, ShapeChanges } from '@shared/types'
-import { boardReducer, type BoardAction, type BoardState } from './boardReducer'
+import { boardReducer, isNewer, type BoardAction, type BoardState } from './boardReducer'
 
 /**
  * Undo by inverse operations.
@@ -41,13 +41,13 @@ export interface HistoryState {
 }
 
 /**
- * `time` comes in with the action (rather than calling Date.now() in here) so
- * the reducer stays pure: same input, same output, easy to test.
+ * `time` (server time) and `userId` come in with the action, rather than being
+ * read in here, so the reducer stays pure: same input, same output, easy to test.
  */
 export type HistoryAction =
   | { type: 'apply'; actions: BoardAction[]; mergeKey?: string; time: number }
-  | { type: 'undo'; time: number }
-  | { type: 'redo'; time: number }
+  | { type: 'undo'; time: number; userId: string }
+  | { type: 'redo'; time: number; userId: string }
   /** A change from another user: applied, but never recorded in your history or sent back out. */
   | { type: 'remote'; action: BoardAction }
   /** A whole fresh board from the server (on join or reconnect): replaces the board and starts history over. */
@@ -89,12 +89,12 @@ export function invert(action: BoardAction, board: BoardState): BoardAction[] {
 
     case 'shape:update': {
       const target = board.shapes.find((s) => s.id === action.id)
-      if (!target || action.updatedAt < target.updatedAt) return [] // will be ignored: nothing to undo
+      if (!target || !isNewer(action, target)) return [] // will be ignored: nothing to undo
       // Restore exactly the fields this update changes, nothing more.
       const before: Record<string, unknown> = {}
       for (const key of Object.keys(action.changes)) before[key] = target[key as keyof Shape]
-      // updatedAt is re-stamped when the undo actually happens (see `stamp`).
-      return [{ type: 'shape:update', id: action.id, changes: before as ShapeChanges, updatedAt: 0 }]
+      // Who and when are filled in when the undo actually happens (see `stamp`).
+      return [{ type: 'shape:update', id: action.id, changes: before as ShapeChanges, updatedAt: 0, updatedBy: '' }]
     }
 
     case 'board:clear':
@@ -121,11 +121,11 @@ export function applyAll(board: BoardState, actions: BoardAction[]): { board: Bo
 }
 
 /**
- * Gives updates a fresh timestamp. An undo happens *now*, so it must count as
- * the newest write, or last-write-wins would throw it away.
+ * Gives updates a fresh timestamp and author. An undo happens *now*, by *you*,
+ * so it must count as the newest write, or last-write-wins would throw it away.
  */
-function stamp(actions: BoardAction[], time: number): BoardAction[] {
-  return actions.map((a) => (a.type === 'shape:update' ? { ...a, updatedAt: time } : a))
+function stamp(actions: BoardAction[], time: number, userId: string): BoardAction[] {
+  return actions.map((a) => (a.type === 'shape:update' ? { ...a, updatedAt: time, updatedBy: userId } : a))
 }
 
 const pushCapped = (stack: HistoryEntry[], entry: HistoryEntry) => [...stack.slice(-(HISTORY_LIMIT - 1)), entry]
@@ -156,7 +156,7 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
       if (!entry) return state
 
       // Applying an entry gives us the inverse of the inverse: exactly what we need to go the other way.
-      const applied = stamp(entry.inverse, action.time)
+      const applied = stamp(entry.inverse, action.time, action.userId)
       const { board, inverse } = applyAll(state.board, applied)
       const opposite: HistoryEntry = { inverse, time: action.time }
       const remaining = from.slice(0, -1)

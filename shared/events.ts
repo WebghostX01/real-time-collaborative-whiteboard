@@ -57,7 +57,7 @@ export function emitAction(target: { emit: (...args: never[]) => unknown }, acti
     case 'shape:add':
       return void emit('shape:add', action.index === undefined ? { shape: action.shape } : { shape: action.shape, index: action.index })
     case 'shape:update':
-      return void emit('shape:update', { id: action.id, changes: action.changes, updatedAt: action.updatedAt })
+      return void emit('shape:update', { id: action.id, changes: action.changes, updatedAt: action.updatedAt, updatedBy: action.updatedBy })
     case 'shape:delete':
       return void emit('shape:delete', { id: action.id })
     case 'board:clear':

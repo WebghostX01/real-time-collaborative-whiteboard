@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { emitAction, type ServerToClientEvents } from '@shared/events'
 import type { Shape } from '@shared/types'
 import { parseShapes } from '@shared/validate'
+import { syncClock } from '../lib/clock'
 import { getSocket } from '../lib/socket'
 import type { BoardAction } from '../store/boardReducer'
 import type { OutboxItem } from '../store/history'
@@ -29,19 +30,29 @@ export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: Sy
     const socket = getSocket()
 
     // 'connect' fires on the first connection AND on every reconnect: (re)join
-    // each time, and the server answers with the full board.
+    // each time, and the server answers with the full board and its clock.
+    // Only the reply to a join is a clean round trip for clock syncing: a
+    // board:state the server sends later (to resync us) arrives at any time.
+    let joinSentAt: number | null = null
     const onConnect = () => {
       setStatus('connected')
+      joinSentAt = Date.now()
       socket.emit('board:join', { boardId, userId })
     }
     // `active` means Socket.IO is still trying to reconnect by itself.
     const onDisconnect = () => setStatus(socket.active ? 'connecting' : 'offline')
 
     const handlers: { [E in keyof ServerToClientEvents]: ServerToClientEvents[E] } = {
-      // The server is the source of truth; check its data anyway rather than trust it blindly.
-      'board:state': ({ shapes }) => reset(parseShapes(shapes)),
+      'board:state': ({ shapes, serverTime }) => {
+        if (joinSentAt !== null) {
+          syncClock(joinSentAt, serverTime) // from now on, our timestamps are in server time
+          joinSentAt = null
+        }
+        // The server is the source of truth; check its data anyway rather than trust it blindly.
+        reset(parseShapes(shapes))
+      },
       'shape:add': ({ shape, index }) => applyRemote({ type: 'shape:add', shape, index }),
-      'shape:update': ({ id, changes, updatedAt }) => applyRemote({ type: 'shape:update', id, changes, updatedAt }),
+      'shape:update': ({ id, changes, updatedAt, updatedBy }) => applyRemote({ type: 'shape:update', id, changes, updatedAt, updatedBy }),
       'shape:delete': ({ id }) => applyRemote({ type: 'shape:delete', id }),
       'board:clear': () => applyRemote({ type: 'board:clear' }),
     }

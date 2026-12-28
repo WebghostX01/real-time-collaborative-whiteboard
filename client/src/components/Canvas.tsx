@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Shape, TextShape } from '@shared/types'
 import { useDrawing } from '../hooks/useDrawing'
 import { useSelectTool } from '../hooks/useSelectTool'
+import { LIMITS } from '@shared/limits'
+import { now } from '../lib/clock'
 import { createId } from '../lib/id'
 import { measureText } from '../lib/measureText'
 import { selectionBox } from '../lib/resize'
@@ -96,14 +98,23 @@ export function Canvas({
     const at = editing
     setEditing(null)
     if (!at) return
-    const text = raw.replace(/\s+$/, '') // drop trailing blank lines
+    // Drop trailing blank lines, and stay within the size the server accepts.
+    const text = raw.replace(/\s+$/, '').slice(0, LIMITS.maxTextLength)
     const empty = text.trim() === ''
 
     if (at.shape) {
       // Editing: clearing the text deletes the shape; unchanged text does nothing.
       if (empty) apply([{ type: 'shape:delete', id: at.shape.id }])
       else if (text !== at.shape.text)
-        apply([{ type: 'shape:update', id: at.shape.id, changes: { text, ...measureText(text, at.fontSize) }, updatedAt: Date.now() }])
+        apply([
+          {
+            type: 'shape:update',
+            id: at.shape.id,
+            changes: { text, ...measureText(text, at.fontSize) },
+            updatedAt: now(),
+            updatedBy: userId,
+          },
+        ])
       return
     }
 
@@ -121,7 +132,7 @@ export function Canvas({
           ...measureText(text, at.fontSize),
           color: at.color,
           strokeWidth,
-          updatedAt: Date.now(),
+          updatedAt: now(),
           updatedBy: userId,
         },
       },

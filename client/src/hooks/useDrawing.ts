@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { BoxShape, LineShape, PenShape, Point, Shape } from '@shared/types'
 import { dragBox, dragLine, isFarEnough, isTooSmall, toCanvasPoint, type Modifiers } from '../lib/geometry'
+import { LIMITS } from '@shared/limits'
+import { now } from '../lib/clock'
 import { createId } from '../lib/id'
 import { isDragTool, type DragTool, type Tool } from '../lib/tools'
 
@@ -102,7 +104,7 @@ export function useDrawing({ tool, color, strokeWidth, userId, onCommit, onTextS
 
     // Keep receiving this pointer's events even if it leaves the canvas.
     e.currentTarget.setPointerCapture(e.pointerId)
-    const base: ShapeBase = { id: createId(), color, strokeWidth, updatedAt: Date.now(), updatedBy: userId }
+    const base: ShapeBase = { id: createId(), color, strokeWidth, updatedAt: now(), updatedBy: userId }
 
     if (isDragTool(tool)) {
       const a: ActiveDraw = { kind: 'drag', pointerId: e.pointerId, rect, tool, base, start: [x, y], end: [x, y], mods: modsOf(e) }
@@ -145,8 +147,24 @@ export function useDrawing({ tool, color, strokeWidth, userId, onCommit, onTextS
     }
     if (added.length === 0) return
 
-    // New object and new array: never mutate what React is rendering.
-    a.shape = { ...a.shape, points: [...a.shape.points, ...added] }
+    // New arrays and objects: never mutate what React is rendering.
+    let points = [...a.shape.points, ...added]
+
+    // A stroke may only have so many points (the server refuses more). Rather
+    // than stop drawing, commit what we have and carry on in a new stroke that
+    // starts exactly where this one ends, so the ink has no gap.
+    while (points.length > LIMITS.maxPenPoints) {
+      const head = points.slice(0, LIMITS.maxPenPoints)
+      onCommit({ ...a.shape, points: head, updatedAt: now() })
+      const [lx, ly] = head[head.length - 1]
+      const rest = points.slice(LIMITS.maxPenPoints - 1).map(([px, py, pressure]): Point =>
+        pressure === undefined ? [px - lx, py - ly] : [px - lx, py - ly, pressure],
+      )
+      a.shape = { ...a.shape, id: createId(), x: a.shape.x + lx, y: a.shape.y + ly, points: [] }
+      points = rest
+    }
+
+    a.shape = { ...a.shape, points }
     setDraft(a.shape)
   }
 
@@ -159,12 +177,12 @@ export function useDrawing({ tool, color, strokeWidth, userId, onCommit, onTextS
     setDraft(null)
 
     if (a.kind === 'pen') {
-      onCommit({ ...a.shape, updatedAt: Date.now() })
+      onCommit({ ...a.shape, updatedAt: now() })
       return
     }
     const shape = dragShape(a)
     if (isTooSmall(shape)) return // a click, not a drag: don't leave an invisible shape behind
-    onCommit({ ...shape, updatedAt: Date.now() })
+    onCommit({ ...shape, updatedAt: now() })
   }
 
   return {

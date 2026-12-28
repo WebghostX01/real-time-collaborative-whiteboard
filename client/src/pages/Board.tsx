@@ -10,6 +10,7 @@ import { Toolbar } from '../components/Toolbar'
 import { useBoard } from '../hooks/useBoard'
 import { useBoardSync } from '../hooks/useBoardSync'
 import { useShortcuts } from '../hooks/useShortcuts'
+import { now } from '../lib/clock'
 import { geometryChanges } from '../lib/resize'
 import { COLORS, WIDTHS, type Tool } from '../lib/tools'
 import { getUserId } from '../lib/user'
@@ -26,7 +27,7 @@ export function BoardPage() {
 
 function Board({ boardId }: { boardId: string }) {
   const [userId] = useState(getUserId)
-  const board = useBoard(boardId)
+  const board = useBoard(boardId, userId)
   const { shapes } = board
   const { status } = useBoardSync({ boardId, userId, outbox: board.outbox, applyRemote: board.applyRemote, reset: board.reset })
 
@@ -70,19 +71,19 @@ function Board({ boardId }: { boardId: string }) {
 
   /** Moves shapes as ONE undo step. `mergeKey` lets quick repeated nudges merge into one step too. */
   function moveShapes(ids: string[], dx: number, dy: number, mergeKey?: string) {
-    const updatedAt = Date.now()
+    const updatedAt = now()
     const actions: BoardAction[] = []
     for (const id of ids) {
       const shape = shapes.find((s) => s.id === id)
-      if (shape) actions.push({ type: 'shape:update', id, changes: { x: shape.x + dx, y: shape.y + dy }, updatedAt })
+      if (shape) actions.push({ type: 'shape:update', id, changes: { x: shape.x + dx, y: shape.y + dy }, updatedAt, updatedBy: userId })
     }
     apply(actions, mergeKey)
   }
 
   /** Applies a finished resize as one undo step, each update carrying only geometry. */
   function resizeShapes(resized: Shape[]) {
-    const updatedAt = Date.now()
-    apply(resized.map((shape) => ({ type: 'shape:update', id: shape.id, changes: geometryChanges(shape), updatedAt })))
+    const updatedAt = now()
+    apply(resized.map((shape) => ({ type: 'shape:update', id: shape.id, changes: geometryChanges(shape), updatedAt, updatedBy: userId })))
   }
 
   /** Clearing is safe thanks to undo, so there's no "Are you sure?" dialog: just a way back. */
