@@ -12,6 +12,8 @@ export const LIMITS = {
   maxFontSize: 2000,
   /** Length of ids, colours and user ids. */
   maxStringLength: 100,
+  /** Characters in a display name. */
+  maxNameLength: 32,
   /** Shapes on one board. */
   maxShapesPerBoard: 5000,
   /**

@@ -3,11 +3,15 @@ import { emitAction, type ServerToClientEvents } from '@shared/events'
 import type { Shape } from '@shared/types'
 import { parseShapes } from '@shared/validate'
 import { syncClock } from '../lib/clock'
+import { getName, getPreferredColor } from '../lib/identity'
 import { getSocket } from '../lib/socket'
 import type { BoardAction } from '../store/boardReducer'
 import type { OutboxItem } from '../store/history'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'offline'
+
+/** The server events this hook handles. Presence and cursors have hooks of their own. */
+type BoardEvent = 'board:state' | 'shape:add' | 'shape:update' | 'shape:delete' | 'board:clear'
 
 interface SyncOptions {
   boardId: string
@@ -37,12 +41,13 @@ export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: Sy
     const onConnect = () => {
       setStatus('connected')
       joinSentAt = Date.now()
-      socket.emit('board:join', { boardId, userId })
+      // Name and colour are read at join time, so a rename made while offline goes out on reconnect.
+      socket.emit('board:join', { boardId, userId, name: getName(), color: getPreferredColor() })
     }
     // `active` means Socket.IO is still trying to reconnect by itself.
     const onDisconnect = () => setStatus(socket.active ? 'connecting' : 'offline')
 
-    const handlers: { [E in keyof ServerToClientEvents]: ServerToClientEvents[E] } = {
+    const handlers: { [E in BoardEvent]: ServerToClientEvents[E] } = {
       'board:state': ({ shapes, serverTime }) => {
         if (joinSentAt !== null) {
           syncClock(joinSentAt, serverTime) // from now on, our timestamps are in server time
@@ -60,7 +65,7 @@ export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: Sy
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
     socket.on('connect_error', onDisconnect)
-    for (const [event, handler] of Object.entries(handlers)) socket.on(event as keyof ServerToClientEvents, handler as never)
+    for (const [event, handler] of Object.entries(handlers)) socket.on(event as BoardEvent, handler as never)
 
     if (socket.connected) onConnect()
     else socket.connect()
@@ -71,7 +76,7 @@ export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: Sy
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('connect_error', onDisconnect)
-      for (const [event, handler] of Object.entries(handlers)) socket.off(event as keyof ServerToClientEvents, handler as never)
+      for (const [event, handler] of Object.entries(handlers)) socket.off(event as BoardEvent, handler as never)
       socket.disconnect()
     }
   }, [boardId, userId, applyRemote, reset])

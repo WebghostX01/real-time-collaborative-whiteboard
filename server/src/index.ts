@@ -4,6 +4,7 @@ import { Server } from 'socket.io'
 import type { ClientToServerEvents, ServerToClientEvents, SocketData } from '../../shared/events.ts'
 import { config } from './config.ts'
 import { registerBoardHandlers } from './sockets/board.ts'
+import { registerPresenceHandlers } from './sockets/presence.ts'
 
 /**
  * Builds the app: Express for plain HTTP (a health check now, REST routes in
@@ -23,7 +24,10 @@ export function createInkroomServer() {
     maxHttpBufferSize: config.maxMessageBytes,
   })
 
-  io.on('connection', (socket) => registerBoardHandlers(io, socket))
+  io.on('connection', (socket) => {
+    const presence = registerPresenceHandlers(io, socket)
+    registerBoardHandlers(io, socket, presence.joined)
+  })
 
   return { app, httpServer, io }
 }

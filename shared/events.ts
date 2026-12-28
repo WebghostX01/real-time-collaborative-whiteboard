@@ -3,6 +3,7 @@
 // on the client AND the server.
 
 import type { BoardAction } from './board.ts'
+import type { PresenceUser } from './presence.ts'
 import type { Shape } from './types.ts'
 
 /** The payload of a board action as it travels: the action minus its `type`, which is the event name. */
@@ -12,6 +13,15 @@ export interface JoinPayload {
   boardId: string
   /** Who is joining: one id per browser tab. */
   userId: string
+  /** Display name shown on their avatar and cursor. */
+  name: string
+  /** The colour they had before (after a refresh or reconnect). The server keeps it if it's free. */
+  color?: string
+}
+
+export interface PresencePayload {
+  /** Everyone on the board right now, including the receiver. */
+  users: PresenceUser[]
 }
 
 export interface BoardStatePayload {
@@ -30,16 +40,22 @@ interface BoardChangeEvents {
 
 export interface ClientToServerEvents extends BoardChangeEvents {
   'board:join': (payload: JoinPayload) => void
+  /** Rename yourself. */
+  'user:update': (payload: { name: string }) => void
 }
 
 export interface ServerToClientEvents extends BoardChangeEvents {
   'board:state': (payload: BoardStatePayload) => void
+  /** Sent to everyone on a board whenever someone joins, leaves or renames. */
+  'presence:update': (payload: PresencePayload) => void
 }
 
 /** What the server remembers about each connection. */
 export interface SocketData {
   boardId?: string
   userId?: string
+  name?: string
+  color?: string
 }
 
 /** The board actions that can be sent as socket events (board:state only ever comes from the server). */

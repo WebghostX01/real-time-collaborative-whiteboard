@@ -3,12 +3,13 @@ import { Link, useParams } from 'react-router'
 import type { Shape } from '@shared/types'
 import { isBoardId } from '@shared/validate'
 import { Canvas } from '../components/Canvas'
-import { ConnectionStatus } from '../components/ConnectionStatus'
+import { AvatarRow } from '../components/AvatarRow'
 import { HistoryControls } from '../components/HistoryControls'
 import { Toast, type ToastData } from '../components/Toast'
 import { Toolbar } from '../components/Toolbar'
 import { useBoard } from '../hooks/useBoard'
 import { useBoardSync } from '../hooks/useBoardSync'
+import { usePresence } from '../hooks/usePresence'
 import { useShortcuts } from '../hooks/useShortcuts'
 import { now } from '../lib/clock'
 import { geometryChanges } from '../lib/resize'
@@ -29,6 +30,8 @@ function Board({ boardId }: { boardId: string }) {
   const [userId] = useState(getUserId)
   const board = useBoard(boardId, userId)
   const { shapes } = board
+  // Before useBoardSync, so the presence listener is in place before the board is joined.
+  const presence = usePresence(userId)
   const { status } = useBoardSync({ boardId, userId, outbox: board.outbox, applyRemote: board.applyRemote, reset: board.reset })
 
   const [tool, setToolState] = useState<Tool>('select')
@@ -147,7 +150,13 @@ function Board({ boardId }: { boardId: string }) {
         onDeleteSelected={deleteSelected}
       />
       <Toast toast={toast} onClose={closeToast} />
-      <ConnectionStatus status={status} />
+      <AvatarRow
+        users={presence.users}
+        // Until the server has assigned a colour, show yourself in neutral grey.
+        self={{ id: userId, name: presence.name, color: presence.color ?? '#71717a' }}
+        status={status}
+        onRename={presence.rename}
+      />
 
       {/* Way home, desktop only: on phones the top-left belongs to undo/redo. */}
       <Link

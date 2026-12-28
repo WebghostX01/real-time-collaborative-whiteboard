@@ -1,6 +1,7 @@
 import type { Server, Socket } from 'socket.io'
 import { emitAction, type ClientToServerEvents, type ServerToClientEvents, type SocketData, type SyncableAction } from '../../../shared/events.ts'
 import { LIMITS } from '../../../shared/limits.ts'
+import { cleanName } from '../../../shared/presence.ts'
 import type { ShapeChanges } from '../../../shared/types.ts'
 import { isBoardId, isShape } from '../../../shared/validate.ts'
 import { config } from '../config.ts'
@@ -28,7 +29,12 @@ const RESYNC_COOLDOWN_MS = 1000
  *  - `updatedBy` is always set from the connection, never taken from the
  *    payload, so nobody can pose as another user to win tie-breaks.
  */
-export function registerBoardHandlers(_io: InkroomServer, socket: InkroomSocket): void {
+export function registerBoardHandlers(
+  _io: InkroomServer,
+  socket: InkroomSocket,
+  /** Called after every valid join, e.g. to update presence. */
+  onJoin?: (previousBoardId: string | undefined, preferredColor: unknown) => void,
+): void {
   let lastResync = 0
 
   /** Sends the sender the board as the server has it. */
@@ -47,15 +53,20 @@ export function registerBoardHandlers(_io: InkroomServer, socket: InkroomSocket)
 
   socket.on('board:join', (payload) => {
     if (!isObject(payload) || !isBoardId(payload.boardId) || !isShortString(payload.userId)) return
+    const name = cleanName(payload.name)
+    if (!name) return
 
     // One board per connection: leave the previous room if switching boards.
-    if (socket.data.boardId) void socket.leave(socket.data.boardId)
+    const previousBoardId = socket.data.boardId
+    if (previousBoardId) void socket.leave(previousBoardId)
     socket.data.boardId = payload.boardId
     socket.data.userId = payload.userId
+    socket.data.name = name
     void socket.join(payload.boardId)
 
     // Late joiners get the whole board straight away, plus the server's clock for syncing theirs.
     sendState()
+    onJoin?.(previousBoardId, payload.color)
   })
 
   /** Applies a checked change and passes it to everyone else in the room. */
