@@ -2,7 +2,7 @@
 
 **A real-time collaborative whiteboard. Draw together, see each other's cursors live.**
 
-> 🚧 **In active development.** Drawing and real-time multiplayer work; live cursors are next.
+> 🚧 **In active development.** Drawing, real-time multiplayer and live presence work; saving boards to a database is next.
 > Live demo and demo GIF coming once it's deployed.
 
 <!-- TODO: live link here -->
@@ -18,6 +18,9 @@
 - ↩️ **Undo and redo for everything.** Group moves, resizes and held-down nudges are each one step. Deleted shapes come back at their original depth. Clearing the board needs no "Are you sure?", just an Undo button.
 - 🌐 **Real-time multiplayer.** Everyone on the same board URL sees every change instantly, including undo and redo. Someone joining late gets the whole board.
 - ⚖️ **Clashes settle the same way everywhere.** When two people edit the same shape, every screen lands on the same result, even if their device clocks disagree.
+- 👀 **See each other work.** Everyone's cursor glides across the board with their name on it, even over the toolbar. Strokes and shapes appear on other screens while they're still being drawn, moves and resizes play out live, text appears letter by letter as it's typed, and what someone has selected is outlined in their colour.
+- 🧑‍🤝‍🧑 **Who's here, at a glance.** An avatar row shows everyone on the board. Each person gets a friendly random name (click your avatar to rename yourself) and a colour nobody else on the board has.
+- 🖱️ **Inkroom's own cursors.** A custom arrow for selecting, a crosshair for shapes, and a pen cursor that previews the colour and size of the stroke you're about to draw. Everyone else's cursors use the same arrow, in their colour.
 - 🛡️ **A server that trusts nothing.** Every incoming event is validated and size-limited, and the server stamps who made each change, so nobody can pose as someone else.
 - 💾 **Nothing lost on refresh.** The board is saved locally after each burst of changes, and saved data is validated shape by shape, so a corrupted save can't crash the app.
 - ⌨️ **Keyboard first.** Every tool and colour has a shortcut, arrow keys nudge, and shortcuts stay quiet while you type.
@@ -26,7 +29,6 @@
 
 **Coming next**
 
-- Live cursors and an avatar row showing who's here
 - Boards saved to MongoDB and shareable by link
 - Export to PNG
 
@@ -69,14 +71,17 @@ A board is a list of shapes. Every change, whether you draw, move, resize or del
 
 | Event | Direction | Payload | When |
 |---|---|---|---|
-| `board:join` | client → server | boardId, userId | Board page loads, and after a reconnect |
+| `board:join` | client → server | boardId, userId, name, previous colour | Board page loads, and after a reconnect |
 | `board:state` | server → client | shapes, serverTime | Reply to join, or to put a client back in sync after a refused change |
 | `shape:add` | both ways | shape | A shape is committed |
 | `shape:update` | both ways | id, changes, updatedAt, updatedBy | Move, resize, edit text |
 | `shape:delete` | both ways | id | Delete, or undo of an add |
 | `board:clear` | both ways | none | Clear board |
-| `cursor:move` *(Phase 3)* | both ways | userId, x, y | Pointer moves, throttled to ~50 ms |
-| `presence:update` *(Phase 3)* | server → client | users in the room | Someone joins or leaves |
+| `presence:update` | server → client | everyone on the board: id, name, colour | Someone joins, leaves or renames |
+| `user:update` | client → server | name | You rename yourself |
+| `cursor:move` | both ways | point (or null when the pointer leaves), plus userId from the server | Pointer moves, at most every 50 ms |
+| `selection:change` | both ways | ids, plus userId from the server | Your selection changes |
+| `draft:update` | both ways | shapes as they look mid-action: being drawn, moved, resized or typed (empty when done), plus userId from the server | During any action, at most every 50 ms |
 
 The reducer actions use these exact names, and the event types live in `shared/events.ts`. A change from another user goes through the same code path as your own, and every payload is type-checked on both sides.
 
@@ -92,6 +97,11 @@ The reducer actions use these exact names, and the event types live in `shared/e
 - **The server decides who made a change.** `updatedBy` is overwritten with the id the connection joined with, and timestamps far in the future are refused, so a modified client can't impersonate someone or win every clash.
 - **Validation and limits live in `shared/`.** The same `isShape` check guards saved boards in the browser and every incoming socket event on the server, with shared limits (`shared/limits.ts`) on pen points, text length and shapes per board. A refused change gets the sender a fresh `board:state`, so their screen never shows something the server rejected.
 - **Preview while dragging, commit on release.** Moves and resizes only change what's on screen until you let go. Then each shape gets one `shape:update`, carrying only the fields that changed. That keeps undo history clean and network traffic small.
+- **Live activity is volatile and never stored.** Cursor and draft messages are sent as Socket.IO *volatile* events: if a connection is busy, an old position is dropped instead of queued, because only the newest one matters. Each client throttles them to 20 a second, and the server drops floods.
+- **One live preview for every kind of action.** Drawing, moving, resizing and typing all send the same thing: the shapes as they look right now. Receivers draw a preview of an existing shape in its place (so you watch it move) and a brand-new one faded on top. When the action ends, the real change is sent first and the preview cleared a moment after, so nothing ever jumps back for a frame.
+- **The presence list is the single source of truth for who's here.** Cursors, selections and drafts belong to whoever sent them; when someone drops out of the presence list, everything of theirs disappears with them. No separate "remove my cursor" message can get lost.
+- **Cursors are eased, not just drawn.** Positions arrive 20 times a second; every frame, each remote cursor moves part of the way towards its latest position (time-based, so it looks the same at 60 or 120 Hz). The animation writes straight to the DOM instead of re-rendering React, and stops once every cursor has arrived.
+- **The server hands out colours.** You keep your colour after a refresh if it's still free; otherwise you get the least-used one, so nobody on a board shares a colour while free ones remain.
 - **Node runs the server's TypeScript directly.** Node's built-in type stripping means no build step and no compiled output to deploy; `tsc` only type-checks.
 - **Stroke width stays constant when resizing.** Resizing changes size, and the width buttons change weight, the same as Figma's and Excalidraw's defaults.
 
@@ -126,14 +136,16 @@ No configuration is needed in development. For production, see `server/.env.exam
 ```
 client/             React app (Vite)
   src/pages/        Home, Board, NotFound
-  src/components/   Canvas, Toolbar, HistoryControls, ShapeView, SelectionOverlay, SelectionActions, TextEditor, ConnectionStatus
-  src/hooks/        useBoard, useBoardSync, useDrawing, useSelectTool, useShortcuts
-  src/lib/          geometry, hit testing, resize maths, clock sync, socket, storage, tools
+  src/components/   Canvas, Toolbar, HistoryControls, ShapeView, SelectionOverlay, SelectionActions, TextEditor,
+                    AvatarRow, RemoteCursors, RemoteActivity (others' drafts and selections), ConnectionStatus
+  src/hooks/        useBoard, useBoardSync, usePresence, useLiveByUser, useShareSelection, useDrawing, useSelectTool, useShortcuts
+  src/lib/          geometry, hit testing, resize maths, clock sync, custom cursors, easing, throttling, live sending,
+                    identity, socket, storage, tools
   src/store/        undo history and outbox
 server/             Node + Express + Socket.IO
-  src/sockets/      board events: join, validate, apply, relay
+  src/sockets/      board events (join, validate, apply, relay) and presence (who's here, cursors, selections, drafts)
   test/             integration tests with real socket clients
-shared/             Shared by client and server: types, board reducer, socket events, validation, limits
+shared/             Shared by client and server: types, board reducer, socket events, validation, limits, presence
 ```
 
 ## Roadmap
@@ -143,7 +155,7 @@ shared/             Shared by client and server: types, board reducer, socket ev
 - [x] Select, move, delete and resize
 - [x] Undo, redo and local saving
 - [x] Real-time sync with Socket.IO
-- [ ] Live cursors and presence
+- [x] Live cursors and presence
 - [ ] MongoDB persistence and share links
 - [ ] PNG export, reconnect handling, deploy
 

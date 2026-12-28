@@ -26,6 +26,12 @@ export const PRESENCE_COLORS = [
   '#3e63dd', // indigo
 ] as const
 
+/** A position on the board: [x, y], real numbers within the board's limits. */
+export const isBoardPoint = (v: unknown): v is [number, number] =>
+  Array.isArray(v) &&
+  v.length === 2 &&
+  v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= LIMITS.maxCoordinate)
+
 export const isPresenceColor = (v: unknown): v is string =>
   typeof v === 'string' && (PRESENCE_COLORS as readonly string[]).includes(v)
 

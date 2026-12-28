@@ -42,12 +42,26 @@ export interface ClientToServerEvents extends BoardChangeEvents {
   'board:join': (payload: JoinPayload) => void
   /** Rename yourself. */
   'user:update': (payload: { name: string }) => void
+  /** Where your pointer is on the board, or null when it leaves. Sent ~20 times a second at most. */
+  'cursor:move': (payload: { point: [number, number] | null }) => void
+  /** The shapes you have selected (empty when nothing is). */
+  'selection:change': (payload: { ids: string[] }) => void
+  /**
+   * What you're doing right now, before it's committed: the shape you're
+   * drawing or typing, or the shapes you're moving or resizing, as they look
+   * at this moment. Empty when you finish or cancel.
+   */
+  'draft:update': (payload: { shapes: Shape[] }) => void
 }
 
 export interface ServerToClientEvents extends BoardChangeEvents {
   'board:state': (payload: BoardStatePayload) => void
   /** Sent to everyone on a board whenever someone joins, leaves or renames. */
   'presence:update': (payload: PresencePayload) => void
+  // Live activity: the same events, stamped by the server with who sent them.
+  'cursor:move': (payload: { userId: string; point: [number, number] | null }) => void
+  'selection:change': (payload: { userId: string; ids: string[] }) => void
+  'draft:update': (payload: { userId: string; shapes: Shape[] }) => void
 }
 
 /** What the server remembers about each connection. */

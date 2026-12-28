@@ -8,6 +8,8 @@ interface TextEditorProps {
   fontSize: number
   /** Existing text when editing a shape; empty for new text. */
   initialText?: string
+  /** Called on every keystroke, so others can watch the text being typed. */
+  onChange?: (text: string) => void
   /** Called once when editing ends, with whatever was typed (maybe empty). */
   onDone: (text: string) => void
 }
@@ -19,7 +21,7 @@ interface TextEditorProps {
  *
  * Enter adds a line. Escape, or clicking anywhere else, finishes.
  */
-export function TextEditor({ x, y, color, fontSize, initialText = '', onDone }: TextEditorProps) {
+export function TextEditor({ x, y, color, fontSize, initialText = '', onChange, onDone }: TextEditorProps) {
   const ref = useRef<HTMLDivElement>(null)
   // Escape triggers blur, and unmounting can too: make sure we finish only once.
   const finished = useRef(false)
@@ -59,6 +61,7 @@ export function TextEditor({ x, y, color, fontSize, initialText = '', onDone }: 
       aria-label="Text"
       aria-multiline="true"
       onBlur={finish}
+      onInput={() => onChange?.(ref.current?.innerText ?? '')}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault()

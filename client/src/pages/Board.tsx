@@ -10,6 +10,7 @@ import { Toolbar } from '../components/Toolbar'
 import { useBoard } from '../hooks/useBoard'
 import { useBoardSync } from '../hooks/useBoardSync'
 import { usePresence } from '../hooks/usePresence'
+import { useShareSelection } from '../hooks/useShareSelection'
 import { useShortcuts } from '../hooks/useShortcuts'
 import { now } from '../lib/clock'
 import { geometryChanges } from '../lib/resize'
@@ -103,6 +104,8 @@ function Board({ boardId }: { boardId: string }) {
     setSelectedIds([])
   }
 
+  useShareSelection(selectedIds, presence.users)
+
   useShortcuts({
     onTool: setTool,
     onColor: setColor,
@@ -142,6 +145,7 @@ function Board({ boardId }: { boardId: string }) {
         color={color}
         strokeWidth={strokeWidth}
         userId={userId}
+        people={status === 'connected' ? presence.users : []}
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
         apply={apply}

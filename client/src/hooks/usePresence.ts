@@ -37,9 +37,13 @@ export function usePresence(userId: string) {
         setPreferredColor(me.color) // ask for it back after a refresh
       }
     }
+    // Offline, the list goes stale: clear it, so everyone reappears fresh on reconnect.
+    const onDisconnect = () => setUsers([])
     socket.on('presence:update', onPresence)
+    socket.on('disconnect', onDisconnect)
     return () => {
       socket.off('presence:update', onPresence)
+      socket.off('disconnect', onDisconnect)
     }
   }, [userId])
 

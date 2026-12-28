@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { PresencePayload } from '../../shared/events.ts'
+import { LIMITS } from '../../shared/limits.ts'
 import { PRESENCE_COLORS } from '../../shared/presence.ts'
 import { next, presenceUntil, QUIET_MS, TIMEOUT, useTestServer } from './helpers.ts'
 
@@ -144,5 +145,98 @@ describe('names', () => {
     const state = next(c, 'board:state', QUIET_MS)
     c.emit('board:join', { boardId: 'boardAAAA01', userId: 'eve', name: '' })
     expect(await state).toBe(TIMEOUT)
+  })
+})
+
+describe('live activity', () => {
+  const rect = (id: string) =>
+    ({ id, type: 'rect', x: 0, y: 0, width: 10, height: 10, color: '#000', strokeWidth: 2, updatedAt: Date.now(), updatedBy: 'zzz-impostor' }) as const
+
+  it('passes cursors on, stamped with the sender, to everyone else on the board only', async () => {
+    const { a, b } = await aliceAndBob()
+    const other = await join('boardBBBB02', 'carol')
+    const toB = next(b.client, 'cursor:move')
+    const echo = next(a.client, 'cursor:move', QUIET_MS)
+    const leak = next(other.client, 'cursor:move', QUIET_MS)
+
+    a.client.emit('cursor:move', { point: [120.5, 80] })
+
+    expect(await toB).toEqual({ userId: 'alice', point: [120.5, 80] })
+    expect(await echo).toBe(TIMEOUT)
+    expect(await leak).toBe(TIMEOUT)
+  })
+
+  it('passes on "left the board" as a null cursor', async () => {
+    const { a, b } = await aliceAndBob()
+    const toB = next(b.client, 'cursor:move')
+    a.client.emit('cursor:move', { point: null })
+    expect(await toB).toEqual({ userId: 'alice', point: null })
+  })
+
+  it('drops malformed cursor positions', async () => {
+    const { a, b } = await aliceAndBob()
+    const toB = next(b.client, 'cursor:move', QUIET_MS)
+
+    a.client.emit('cursor:move', { point: [1, 2, 3] as unknown as [number, number] })
+    a.client.emit('cursor:move', { point: [1e12, 0] })
+    a.client.emit('cursor:move', { point: ['1', 2] as unknown as [number, number] })
+
+    expect(await toB).toBe(TIMEOUT)
+  })
+
+  it('drops cursor floods instead of passing every one on', async () => {
+    const { a, b } = await aliceAndBob()
+    let received = 0
+    b.client.on('cursor:move', () => received++)
+
+    for (let i = 0; i < 10; i++) a.client.emit('cursor:move', { point: [i, i] })
+    await new Promise((r) => setTimeout(r, QUIET_MS))
+
+    expect(received).toBeGreaterThanOrEqual(1)
+    expect(received).toBeLessThan(10)
+  })
+
+  it('passes selections on, and drops malformed ones', async () => {
+    const { a, b } = await aliceAndBob()
+    const toB = next(b.client, 'selection:change')
+    a.client.emit('selection:change', { ids: ['s1', 's2'] })
+    expect(await toB).toEqual({ userId: 'alice', ids: ['s1', 's2'] })
+
+    const junk = next(b.client, 'selection:change', QUIET_MS)
+    a.client.emit('selection:change', { ids: 'nope' as unknown as string[] })
+    a.client.emit('selection:change', { ids: [42] as unknown as string[] })
+    expect(await junk).toBe(TIMEOUT)
+  })
+
+  it('passes live previews on with the sender stamped in, and drops broken shapes', async () => {
+    const { a, b } = await aliceAndBob()
+    const toB = next(b.client, 'draft:update')
+    a.client.emit('draft:update', { shapes: [rect('d1'), rect('d2')] })
+    expect(await toB).toMatchObject({ userId: 'alice', shapes: [{ id: 'd1', updatedBy: 'alice' }, { id: 'd2', updatedBy: 'alice' }] })
+
+    await new Promise((r) => setTimeout(r, 20)) // past the flood guard
+    const junk = next(b.client, 'draft:update', QUIET_MS)
+    a.client.emit('draft:update', { shapes: [rect('d3'), { ...rect('d4'), width: -5 }] }) // one bad shape spoils the message
+    a.client.emit('draft:update', { shapes: 'nope' as never })
+    expect(await junk).toBe(TIMEOUT)
+
+    const done = next(b.client, 'draft:update')
+    a.client.emit('draft:update', { shapes: [] })
+    expect(await done).toEqual({ userId: 'alice', shapes: [] })
+  })
+
+  it('drops live previews with more shapes than the limit', async () => {
+    const { a, b } = await aliceAndBob()
+    const toB = next(b.client, 'draft:update', QUIET_MS)
+    a.client.emit('draft:update', { shapes: Array.from({ length: LIMITS.maxLiveShapes + 1 }, (_, i) => rect(`s${i}`)) })
+    expect(await toB).toBe(TIMEOUT)
+  })
+
+  it('ignores live activity from a connection that never joined', async () => {
+    const { b } = await aliceAndBob()
+    const stranger = client()
+    const leak = next(b.client, 'cursor:move', QUIET_MS)
+    stranger.emit('cursor:move', { point: [1, 1] })
+    expect(await leak).toBe(TIMEOUT)
   })
 })
