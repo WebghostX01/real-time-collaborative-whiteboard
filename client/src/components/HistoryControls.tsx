@@ -1,4 +1,4 @@
-import { Redo2, Trash2, Undo2 } from 'lucide-react'
+import { BrushCleaning, Redo2, Undo2 } from 'lucide-react'
 import { MOD_KEY } from '../lib/platform'
 import { Tooltip } from './Tooltip'
 
@@ -22,7 +22,8 @@ export function HistoryControls({ canUndo, canRedo, canClear, onUndo, onRedo, on
   const buttons = [
     { label: 'Undo', shortcut: `${MOD_KEY}Z`, icon: Undo2, enabled: canUndo, onClick: onUndo },
     { label: 'Redo', shortcut: `${MOD_KEY}Shift+Z`, icon: Redo2, enabled: canRedo, onClick: onRedo },
-    { label: 'Clear board', icon: Trash2, enabled: canClear, onClick: onClear },
+    // A sweeping brush, not a bin: the bin means "delete the selection", and mixing them up wipes the board.
+    { label: 'Clear board', icon: BrushCleaning, enabled: canClear, onClick: onClear },
   ]
 
   return (

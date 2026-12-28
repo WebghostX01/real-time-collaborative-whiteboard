@@ -1,0 +1,21 @@
+{
+  "name": "inkroom",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently --names server,client --prefix-colors magenta,cyan --kill-others-on-fail \"npm run dev -w server\" \"npm run dev -w client\"",
+    "test": "npm test --workspaces",
+    "typecheck": "npm run typecheck -w server && npm run build -w client",
+    "lint": "npm run lint -w client"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

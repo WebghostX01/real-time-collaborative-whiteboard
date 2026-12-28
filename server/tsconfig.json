@@ -1,0 +1,24 @@
+{
+  // Type-checking only: Node runs the .ts files directly (built-in type stripping),
+  // so there is no compile step and no build output.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["ES2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": true,
+
+    /* What Node's type stripping needs */
+    "allowImportingTsExtensions": true, // imports name the real file: './store.ts'
+    "verbatimModuleSyntax": true, // type-only imports must say `import type`
+    "erasableSyntaxOnly": true, // no enums/namespaces: syntax Node can simply erase
+
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src", "test", "../shared"]
+}

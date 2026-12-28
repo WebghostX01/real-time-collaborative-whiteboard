@@ -22,10 +22,22 @@ export interface HistoryEntry {
   time: number
 }
 
+/** A local change waiting to be sent to the server. `seq` only ever grows, so the sender knows what's new. */
+export interface OutboxItem {
+  seq: number
+  action: BoardAction
+}
+
 export interface HistoryState {
   board: BoardState
   past: HistoryEntry[]
   future: HistoryEntry[]
+  /**
+   * The outbox: every change made HERE (including undo/redo, whose actions are
+   * only known inside this reducer). An effect sends new items to the server.
+   * Remote changes never land here, which is what makes echo loops impossible.
+   */
+  outbox: OutboxItem[]
 }
 
 /**
@@ -36,16 +48,28 @@ export type HistoryAction =
   | { type: 'apply'; actions: BoardAction[]; mergeKey?: string; time: number }
   | { type: 'undo'; time: number }
   | { type: 'redo'; time: number }
-  /** A change from another user: applied, but never recorded in your history. */
+  /** A change from another user: applied, but never recorded in your history or sent back out. */
   | { type: 'remote'; action: BoardAction }
+  /** A whole fresh board from the server (on join or reconnect): replaces the board and starts history over. */
+  | { type: 'reset'; shapes: Shape[] }
 
 /** How many undo steps to keep. */
 export const HISTORY_LIMIT = 100
 /** Same-key steps closer together than this (ms) merge into one. */
 export const MERGE_WINDOW_MS = 1000
 
+/** How many sent changes the outbox remembers (the sender only needs the newest ones). */
+const OUTBOX_LIMIT = 200
+
 export function initialHistory(shapes: Shape[] = []): HistoryState {
-  return { board: { shapes }, past: [], future: [] }
+  return { board: { shapes }, past: [], future: [], outbox: [] }
+}
+
+/** Adds actions to the outbox, numbered after the last one. */
+function enqueue(outbox: OutboxItem[], actions: BoardAction[]): OutboxItem[] {
+  let seq = outbox.at(-1)?.seq ?? 0
+  const added = actions.map((action) => ({ seq: ++seq, action }))
+  return [...outbox, ...added].slice(-OUTBOX_LIMIT)
 }
 
 /** The action(s) that would undo `action`, worked out from the board just before it's applied. */
@@ -122,7 +146,7 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
 
       const past = merges ? [...state.past.slice(0, -1), entry] : pushCapped(state.past, entry)
       // A new change after undoing makes the undone steps unreachable, like in any editor.
-      return { board, past, future: [] }
+      return { board, past, future: [], outbox: enqueue(state.outbox, action.actions) }
     }
 
     case 'undo':
@@ -132,19 +156,26 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
       if (!entry) return state
 
       // Applying an entry gives us the inverse of the inverse: exactly what we need to go the other way.
-      const { board, inverse } = applyAll(state.board, stamp(entry.inverse, action.time))
+      const applied = stamp(entry.inverse, action.time)
+      const { board, inverse } = applyAll(state.board, applied)
       const opposite: HistoryEntry = { inverse, time: action.time }
       const remaining = from.slice(0, -1)
-      // If others already removed everything this step touched, there's nothing to go back to.
+      // If others already removed everything this step touched, there's nothing to go back to (or to send).
       const to = action.type === 'undo' ? state.future : state.past
       const nextTo = inverse.length > 0 ? pushCapped(to, opposite) : to
+      // Undo and redo are ordinary changes to everyone else: send them like any other.
+      const outbox = inverse.length > 0 ? enqueue(state.outbox, applied) : state.outbox
 
       return action.type === 'undo'
-        ? { board, past: remaining, future: nextTo }
-        : { board, past: nextTo, future: remaining }
+        ? { board, past: remaining, future: nextTo, outbox }
+        : { board, past: nextTo, future: remaining, outbox }
     }
 
     case 'remote':
       return { ...state, board: boardReducer(state.board, action.action) }
+
+    case 'reset':
+      // Old undo steps refer to a board we no longer have, so they go. The outbox stays: its numbering must keep growing.
+      return { ...state, board: { shapes: action.shapes }, past: [], future: [] }
   }
 }

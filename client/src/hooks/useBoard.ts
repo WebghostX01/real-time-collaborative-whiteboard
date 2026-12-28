@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
+import type { Shape } from '@shared/types'
 import { loadShapes, saveShapes } from '../lib/storage'
 import type { BoardAction } from '../store/boardReducer'
 import { historyReducer, initialHistory } from '../store/history'
@@ -7,28 +8,28 @@ import { historyReducer, initialHistory } from '../store/history'
 const SAVE_DELAY_MS = 300
 
 /**
- * The board, its undo history and local saving, in one place.
- * Every local change goes through `apply`, so every change is undoable.
+ * One board: its shapes, undo history, outbox and local copy.
+ * Every local change goes through `apply`, so every change is undoable and gets sent.
  */
-export function useBoard() {
-  // Lazy initial state: read localStorage once, not on every render.
-  const [state, dispatch] = useReducer(historyReducer, undefined, () => initialHistory(loadShapes()))
+export function useBoard(boardId: string) {
+  // Lazy initial state: read the local copy once, not on every render.
+  const [state, dispatch] = useReducer(historyReducer, boardId, (id) => initialHistory(loadShapes(id)))
   const shapes = state.board.shapes
 
   // Save shortly after changes stop.
   const latest = useRef(shapes)
   useEffect(() => {
     latest.current = shapes
-    const timer = setTimeout(() => saveShapes(shapes), SAVE_DELAY_MS)
+    const timer = setTimeout(() => saveShapes(boardId, shapes), SAVE_DELAY_MS)
     return () => clearTimeout(timer)
-  }, [shapes])
+  }, [boardId, shapes])
 
   // Closing or reloading the tab inside that delay would lose the last change: save right away.
   useEffect(() => {
-    const flush = () => saveShapes(latest.current)
+    const flush = () => saveShapes(boardId, latest.current)
     window.addEventListener('pagehide', flush)
     return () => window.removeEventListener('pagehide', flush)
-  }, [])
+  }, [boardId])
 
   /** Applies local changes as ONE undo step. `mergeKey` merges quick repeats (e.g. nudges) into one step. */
   const apply = useCallback((actions: BoardAction[], mergeKey?: string) => {
@@ -38,15 +39,20 @@ export function useBoard() {
   const undo = useCallback(() => dispatch({ type: 'undo', time: Date.now() }), [])
   const redo = useCallback(() => dispatch({ type: 'redo', time: Date.now() }), [])
 
-  /** For Phase 2: a change from another user, applied without touching your undo history. */
+  /** A change from another user: applied without touching your undo history, and never sent back. */
   const applyRemote = useCallback((action: BoardAction) => dispatch({ type: 'remote', action }), [])
+
+  /** The server's full board (on join or reconnect) replaces ours. */
+  const reset = useCallback((next: Shape[]) => dispatch({ type: 'reset', shapes: next }), [])
 
   return {
     shapes,
+    outbox: state.outbox,
     apply,
     undo,
     redo,
     applyRemote,
+    reset,
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
   }

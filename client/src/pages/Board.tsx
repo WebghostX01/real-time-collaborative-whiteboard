@@ -1,0 +1,160 @@
+import { useCallback, useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router'
+import type { Shape } from '@shared/types'
+import { isBoardId } from '@shared/validate'
+import { Canvas } from '../components/Canvas'
+import { ConnectionStatus } from '../components/ConnectionStatus'
+import { HistoryControls } from '../components/HistoryControls'
+import { Toast, type ToastData } from '../components/Toast'
+import { Toolbar } from '../components/Toolbar'
+import { useBoard } from '../hooks/useBoard'
+import { useBoardSync } from '../hooks/useBoardSync'
+import { useShortcuts } from '../hooks/useShortcuts'
+import { geometryChanges } from '../lib/resize'
+import { COLORS, WIDTHS, type Tool } from '../lib/tools'
+import { getUserId } from '../lib/user'
+import type { BoardAction } from '../store/boardReducer'
+import { NotFound } from './NotFound'
+
+/** Route: /board/:boardId. A malformed id gets the not-found page instead of a board. */
+export function BoardPage() {
+  const { boardId } = useParams()
+  if (!isBoardId(boardId)) return <NotFound />
+  // `key`: switching boards remounts everything, so no state leaks from one board to the next.
+  return <Board key={boardId} boardId={boardId} />
+}
+
+function Board({ boardId }: { boardId: string }) {
+  const [userId] = useState(getUserId)
+  const board = useBoard(boardId)
+  const { shapes } = board
+  const { status } = useBoardSync({ boardId, userId, outbox: board.outbox, applyRemote: board.applyRemote, reset: board.reset })
+
+  const [tool, setToolState] = useState<Tool>('select')
+  const [color, setColor] = useState<string>(COLORS[0].value)
+  const [strokeWidth, setStrokeWidth] = useState<number>(WIDTHS[1].value)
+  const [toast, setToast] = useState<ToastData | null>(null)
+  const closeToast = useCallback(() => setToast(null), [])
+
+  // Any other change closes the "Board cleared · Undo" toast, so its Undo
+  // button can only ever mean "undo the clear".
+  const { apply: applyToBoard, undo: undoBoard, redo: redoBoard } = board
+  const apply = useCallback(
+    (actions: BoardAction[], mergeKey?: string) => {
+      setToast(null)
+      applyToBoard(actions, mergeKey)
+    },
+    [applyToBoard],
+  )
+  const undo = useCallback(() => {
+    setToast(null)
+    undoBoard()
+  }, [undoBoard])
+  const redo = useCallback(() => {
+    setToast(null)
+    redoBoard()
+  }, [redoBoard])
+
+  // Selection is local UI state: never saved, never sent to other users.
+  const [rawSelectedIds, setSelectedIds] = useState<string[]>([])
+  // Drop ids whose shapes no longer exist (deleted, undone, or removed by someone else in Phase 2).
+  const selectedIds = useMemo(() => {
+    const ids = new Set(shapes.map((s) => s.id))
+    return rawSelectedIds.filter((id) => ids.has(id))
+  }, [shapes, rawSelectedIds])
+
+  function setTool(next: Tool) {
+    setToolState(next)
+    if (next !== 'select') setSelectedIds([]) // picking a drawing tool leaves select mode
+  }
+
+  /** Moves shapes as ONE undo step. `mergeKey` lets quick repeated nudges merge into one step too. */
+  function moveShapes(ids: string[], dx: number, dy: number, mergeKey?: string) {
+    const updatedAt = Date.now()
+    const actions: BoardAction[] = []
+    for (const id of ids) {
+      const shape = shapes.find((s) => s.id === id)
+      if (shape) actions.push({ type: 'shape:update', id, changes: { x: shape.x + dx, y: shape.y + dy }, updatedAt })
+    }
+    apply(actions, mergeKey)
+  }
+
+  /** Applies a finished resize as one undo step, each update carrying only geometry. */
+  function resizeShapes(resized: Shape[]) {
+    const updatedAt = Date.now()
+    apply(resized.map((shape) => ({ type: 'shape:update', id: shape.id, changes: geometryChanges(shape), updatedAt })))
+  }
+
+  /** Clearing is safe thanks to undo, so there's no "Are you sure?" dialog: just a way back. */
+  function clearBoard() {
+    if (shapes.length === 0) return
+    apply([{ type: 'board:clear' }]) // closes any old toast first...
+    setSelectedIds([])
+    setToast({ id: Date.now(), message: 'Board cleared', action: { label: 'Undo', onClick: undo } }) // ...then shows this one
+  }
+
+  /** Deletes just the selected shapes, as one undo step. Used by the Delete key and the Delete button. */
+  function deleteSelected() {
+    apply(selectedIds.map((id) => ({ type: 'shape:delete', id })))
+    setSelectedIds([])
+  }
+
+  useShortcuts({
+    onTool: setTool,
+    onColor: setColor,
+    onDelete: deleteSelected,
+    onEscape: () => setSelectedIds([]),
+    onSelectAll: () => {
+      setToolState('select')
+      setSelectedIds(shapes.map((s) => s.id))
+    },
+    // Holding an arrow fires many nudges: merge those on the same selection into one undo step.
+    onNudge: (dx, dy) => moveShapes(selectedIds, dx, dy, `nudge:${[...selectedIds].sort().join(',')}`),
+    onUndo: undo,
+    onRedo: redo,
+  })
+
+  return (
+    <main className="h-full">
+      <Toolbar
+        tool={tool}
+        color={color}
+        strokeWidth={strokeWidth}
+        onTool={setTool}
+        onColor={setColor}
+        onWidth={setStrokeWidth}
+      />
+      <HistoryControls
+        canUndo={board.canUndo}
+        canRedo={board.canRedo}
+        canClear={shapes.length > 0}
+        onUndo={undo}
+        onRedo={redo}
+        onClear={clearBoard}
+      />
+      <Canvas
+        shapes={shapes}
+        tool={tool}
+        color={color}
+        strokeWidth={strokeWidth}
+        userId={userId}
+        selectedIds={selectedIds}
+        setSelectedIds={setSelectedIds}
+        apply={apply}
+        onMove={moveShapes}
+        onResize={resizeShapes}
+        onDeleteSelected={deleteSelected}
+      />
+      <Toast toast={toast} onClose={closeToast} />
+      <ConnectionStatus status={status} />
+
+      {/* Way home, desktop only: on phones the top-left belongs to undo/redo. */}
+      <Link
+        to="/"
+        className="fixed top-5 left-5 z-10 hidden rounded-lg px-2 py-1 text-sm font-semibold tracking-tight text-ink/70 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent sm:block"
+      >
+        Inkroom
+      </Link>
+    </main>
+  )
+}

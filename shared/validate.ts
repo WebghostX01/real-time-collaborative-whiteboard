@@ -2,7 +2,7 @@
 // The client uses this for saved boards; the server will use it for every
 // incoming event, because a payload must never be trusted blindly.
 
-import type { Point, Shape } from './types'
+import type { Point, Shape } from './types.ts'
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const isString = (v: unknown): v is string => typeof v === 'string'
@@ -36,6 +36,11 @@ export function isShape(v: unknown): v is Shape {
     default:
       return false
   }
+}
+
+/** Board ids are URL-safe (the nanoid alphabet) and 8 to 32 characters long. */
+export function isBoardId(v: unknown): v is string {
+  return typeof v === 'string' && /^[A-Za-z0-9_-]{8,32}$/.test(v)
 }
 
 /**

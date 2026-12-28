@@ -1,0 +1,68 @@
+// Every socket event, typed once for both directions. Socket.IO takes these
+// maps as generics, so a misspelt event or a wrong payload is a compile error
+// on the client AND the server.
+
+import type { BoardAction } from './board.ts'
+import type { Shape } from './types.ts'
+
+/** The payload of a board action as it travels: the action minus its `type`, which is the event name. */
+type Payload<T extends BoardAction['type']> = Omit<Extract<BoardAction, { type: T }>, 'type'>
+
+export interface JoinPayload {
+  boardId: string
+  /** Who is joining: one id per browser tab. */
+  userId: string
+}
+
+export interface BoardStatePayload {
+  shapes: Shape[]
+  /** The server's clock (ms) when it replied, so clients can line their clocks up with it. */
+  serverTime: number
+}
+
+/** Changes to the board travel the same way in both directions. */
+interface BoardChangeEvents {
+  'shape:add': (payload: Payload<'shape:add'>) => void
+  'shape:update': (payload: Payload<'shape:update'>) => void
+  'shape:delete': (payload: Payload<'shape:delete'>) => void
+  'board:clear': () => void
+}
+
+export interface ClientToServerEvents extends BoardChangeEvents {
+  'board:join': (payload: JoinPayload) => void
+}
+
+export interface ServerToClientEvents extends BoardChangeEvents {
+  'board:state': (payload: BoardStatePayload) => void
+}
+
+/** What the server remembers about each connection. */
+export interface SocketData {
+  boardId?: string
+  userId?: string
+}
+
+/** The board actions that can be sent as socket events (board:state only ever comes from the server). */
+export type SyncableAction = Exclude<BoardAction, { type: 'board:state' }>
+
+/**
+ * Sends a board action as its socket event. A switch rather than
+ * `emit(action.type, ...)` so TypeScript checks each event's payload.
+ * Works for a client socket and for a server broadcast alike.
+ */
+export function emitAction(target: { emit: (...args: never[]) => unknown }, action: SyncableAction): void {
+  // bind: emit is a method, it needs its socket as `this`.
+  const emit = target.emit.bind(target) as EmitFn
+  switch (action.type) {
+    case 'shape:add':
+      return void emit('shape:add', action.index === undefined ? { shape: action.shape } : { shape: action.shape, index: action.index })
+    case 'shape:update':
+      return void emit('shape:update', { id: action.id, changes: action.changes, updatedAt: action.updatedAt })
+    case 'shape:delete':
+      return void emit('shape:delete', { id: action.id })
+    case 'board:clear':
+      return void emit('board:clear')
+  }
+}
+
+type EmitFn = <E extends keyof BoardChangeEvents>(event: E, ...args: Parameters<BoardChangeEvents[E]>) => unknown

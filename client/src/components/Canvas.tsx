@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Shape, TextShape } from '@shared/types'
 import { useDrawing } from '../hooks/useDrawing'
 import { useSelectTool } from '../hooks/useSelectTool'
 import { createId } from '../lib/id'
 import { measureText } from '../lib/measureText'
+import { selectionBox } from '../lib/resize'
 import { fontSizeFor, TEXT_LINE_HEIGHT, TOOLS, type Tool } from '../lib/tools'
 import type { BoardAction } from '../store/boardReducer'
+import { SelectionActions } from './SelectionActions'
 import { SelectionOverlay } from './SelectionOverlay'
 import { ShapeView } from './ShapeView'
 import { TextEditor } from './TextEditor'
@@ -22,6 +24,7 @@ interface CanvasProps {
   apply: (actions: BoardAction[]) => void
   onMove: (ids: string[], dx: number, dy: number) => void
   onResize: (shapes: Shape[]) => void
+  onDeleteSelected: () => void
 }
 
 /** An open text box: new text, or an existing text shape being edited. */
@@ -38,9 +41,32 @@ interface Editing {
  * The board: one full-screen SVG. The screen is just a picture of the
  * `shapes` array, plus the draft, the selection and the text box.
  */
-export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, setSelectedIds, apply, onMove, onResize }: CanvasProps) {
+export function Canvas({
+  shapes,
+  tool,
+  color,
+  strokeWidth,
+  userId,
+  selectedIds,
+  setSelectedIds,
+  apply,
+  onMove,
+  onResize,
+  onDeleteSelected,
+}: CanvasProps) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const fontSize = fontSizeFor(strokeWidth)
+
+  // The canvas's size on screen, kept up to date, so floating UI can stay inside it.
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState<{ width: number; height: number } | null>(null)
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) => setView({ width: entry.contentRect.width, height: entry.contentRect.height }))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   const drawing = useDrawing({
     tool,
@@ -108,11 +134,15 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, 
   const previewById = new Map(select.preview?.map((s) => [s.id, s] as const))
   const selected = select.preview ?? shapes.filter((s) => selectedSet.has(s.id))
 
+  // The Delete bar: only for a settled selection, hidden while dragging, resizing or box-selecting.
+  const busy = offset !== null || select.preview !== null || select.marquee !== null
+  const actionBox = tool === 'select' && !editing && !busy && view ? selectionBox(selected) : null
+
   const isEmpty = shapes.length === 0 && !drawing.draft && !editing
   const cursor = (tool === 'select' && select.cursor) || TOOLS.find((t) => t.id === tool)?.cursor
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div ref={containerRef} className="relative h-full w-full overflow-hidden">
       <svg
         {...(tool === 'select' ? select.handlers : drawing.handlers)}
         className="block h-full w-full touch-none select-none"
@@ -156,6 +186,10 @@ export function Canvas({ shapes, tool, color, strokeWidth, userId, selectedIds, 
           initialText={editing.shape?.text}
           onDone={finishText}
         />
+      )}
+
+      {actionBox && view && (
+        <SelectionActions box={actionBox} view={view} count={selected.length} onDelete={onDeleteSelected} />
       )}
 
       {/* Empty state: a quiet hint that disappears as soon as you draw. */}

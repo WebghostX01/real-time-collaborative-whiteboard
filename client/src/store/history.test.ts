@@ -104,6 +104,37 @@ describe('history: merging', () => {
   })
 })
 
+describe('history: outbox', () => {
+  const sent = (s: HistoryState) => s.outbox.map((item) => item.action.type)
+
+  it('queues local changes, numbered in order', () => {
+    const s = run(initialHistory(), apply([{ type: 'shape:add', shape: rect('a') }, { type: 'shape:add', shape: rect('b') }]))
+    expect(s.outbox.map((item) => item.seq)).toEqual([1, 2])
+  })
+
+  it('queues what undo and redo actually do, so they reach everyone else', () => {
+    const s = run(initialHistory(), apply([{ type: 'shape:add', shape: rect('a') }]), undo(), redo())
+    expect(sent(s)).toEqual(['shape:add', 'shape:delete', 'shape:add'])
+  })
+
+  it('never queues remote changes, so nothing echoes back', () => {
+    const s = run(initialHistory(), { type: 'remote', action: { type: 'shape:add', shape: rect('theirs') } })
+    expect(s.outbox).toEqual([])
+  })
+
+  it('skips changes that did nothing', () => {
+    const s = run(initialHistory([rect('a')]), apply([{ type: 'shape:add', shape: rect('a') }]), undo())
+    expect(s.outbox).toEqual([])
+  })
+
+  it('a fresh board from the server clears history but keeps the outbox numbering', () => {
+    const s = run(initialHistory(), apply([{ type: 'shape:add', shape: rect('a') }]), { type: 'reset', shapes: [rect('z')] })
+    expect(ids(s)).toEqual(['z'])
+    expect(s.past).toHaveLength(0)
+    expect(run(s, apply([{ type: 'shape:add', shape: rect('b') }])).outbox.at(-1)?.seq).toBe(2)
+  })
+})
+
 describe('history: remote changes', () => {
   it('applies them without touching your undo history', () => {
     const s = run(initialHistory(), { type: 'remote', action: { type: 'shape:add', shape: rect('theirs') } })
