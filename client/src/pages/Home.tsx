@@ -5,7 +5,7 @@ import { nanoid } from 'nanoid'
 import { Link, useNavigate } from 'react-router'
 import type { BoardSummary } from '@shared/boardMeta'
 import { ShapeView } from '../components/ShapeView'
-import { ApiError, createBoard, getBoardSummary } from '../lib/api'
+import { ApiError, createBoard, getBoardSummary, wakeServer } from '../lib/api'
 import { outlineToSvgPath } from '../lib/geometry'
 import { forgetBoard, getRecentBoards, type RecentBoard } from '../lib/recentBoards'
 import { loadShapes } from '../lib/storage'
@@ -36,6 +36,8 @@ export function Home() {
   const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
   const [recent, setRecent] = useState(getRecentBoards)
+  // Start waking the server now, so it's ready by the time a board opens.
+  useEffect(wakeServer, [])
 
   async function newBoard() {
     if (creating) return

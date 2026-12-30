@@ -2,9 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Inkroom</title>
+    <meta name="description" content="A real-time whiteboard. Share a link and draw together, with live cursors, pressure-sensitive ink and a QR code to join from your phone." />
+    <meta name="theme-color" content="#f7f7f5" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Inkroom" />
+
+    <!-- Link previews (X, WhatsApp, Slack, LinkedIn). %SITE_URL% is filled in at build time (see vite.config.ts). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Inkroom" />
+    <meta property="og:title" content="Inkroom: draw together, live" />
+    <meta property="og:description" content="A real-time whiteboard. Share a link and draw together, with live cursors and pressure-sensitive ink." />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Inkroom: a whiteboard with shapes, ink and two people's live cursors" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>

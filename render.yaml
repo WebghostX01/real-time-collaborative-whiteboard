@@ -1,0 +1,23 @@
+# Render blueprint for the Inkroom server: New → Blueprint → pick this repo.
+services:
+  - type: web
+    name: inkroom-server
+    runtime: node
+    plan: free
+    # Pick the region closest to your MongoDB Atlas cluster.
+    region: frankfurt
+    # Only the server's runtime packages: no client, no test tools, no 880 MB test database.
+    buildCommand: npm ci -w server --omit=dev
+    startCommand: npm start -w server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      # Asked for when the blueprint is created; never committed.
+      - key: MONGODB_URI
+        sync: false
+      # Your Vercel address, e.g. https://inkroom.vercel.app (comma-separate several).
+      - key: CLIENT_ORIGIN
+        sync: false

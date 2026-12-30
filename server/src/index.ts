@@ -17,6 +17,8 @@ export interface ServerOptions extends Partial<Pick<BoardsOptions, 'saveDelayMs'
   store?: BoardStore
   /** REST API rate limit (tests use a small one). */
   apiRateLimit?: RateLimitOptions
+  /** Websites allowed to connect (tests set a list). Defaults to CLIENT_ORIGIN. */
+  clientOrigin?: string[] | true
 }
 
 /**
@@ -40,10 +42,12 @@ export function createInkroomServer(options: ServerOptions = {}) {
 
   // The app runs on another address (Netlify/Vercel) than this server, so the
   // browser needs permission (CORS) to call the API. Only allowed origins get it.
+  const origins = options.clientOrigin ?? config.clientOrigin
+  const isAllowed = (origin: string) => origins === true || origins.includes(origin)
+
   app.use('/api', (req, res, next) => {
     const origin = req.headers.origin
-    const allowed = config.clientOrigin === true || (origin !== undefined && config.clientOrigin.includes(origin))
-    if (origin && allowed) {
+    if (origin && isAllowed(origin)) {
       res.set('Access-Control-Allow-Origin', origin)
       res.set('Vary', 'Origin')
       res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS')
@@ -56,7 +60,14 @@ export function createInkroomServer(options: ServerOptions = {}) {
 
   const httpServer = createServer(app)
   const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(httpServer, {
-    cors: { origin: config.clientOrigin },
+    cors: { origin: origins },
+    // CORS only covers the HTTP fallback: browsers don't apply it to WebSockets.
+    // So check the Origin header on every connection, whatever the transport.
+    // Requests with no Origin aren't from a web page (CORS couldn't stop those anyway).
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin
+      callback(null, !origin || isAllowed(origin))
+    },
     maxHttpBufferSize: config.maxMessageBytes,
   })
 

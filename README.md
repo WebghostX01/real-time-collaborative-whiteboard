@@ -2,10 +2,9 @@
 
 **A real-time collaborative whiteboard. Draw together, see each other's cursors live.**
 
-> 🚧 **In active development.** Drawing, real-time multiplayer and live presence work; saving boards to a database is next.
-> Live demo and demo GIF coming once it's deployed.
+> 🚧 **In active development.** Drawing, real-time multiplayer, presence, saving and sharing all work. PNG export and offline editing are next.
 
-<!-- TODO: live link here -->
+<!-- TODO: live link here once deployed -->
 <!-- TODO: GIF of two windows drawing together with live cursors -->
 
 ## Features
@@ -130,6 +129,8 @@ Bodies are capped at 2 KB, titles are tidied and limited to 60 characters, and e
 - **The server makes board ids.** `POST /api/boards` generates the id from 9 random bytes (12 URL-safe characters, about 4.7 × 10²¹ possibilities), since a board link is its only key. If the server can't be reached, the app makes an equally long random id itself and the board is created on first join.
 - **"Your boards" lives in the browser, not an account.** The list and the miniatures come from localStorage, and the server only fills in the latest title and edit time. Nothing to sign up for, nothing to leak; the trade-off is that the list doesn't follow you to another device.
 - **The QR code is drawn as one SVG path.** A tiny encoder (uqr) produces the modules, and each row of dark modules becomes one rectangle in a single path: sharp at any size, with no image or canvas.
+- **Only the app's own site can connect, even over WebSockets.** Browsers enforce CORS on HTTP requests but not on WebSocket connections, so Socket.IO's `cors` setting alone would let any website open a socket to the server. The server also checks the `Origin` header on every connection, whatever the transport, with tests for both.
+- **Honest about free hosting.** Render's free tier puts the server to sleep after 15 minutes without visitors, and waking takes about 30 seconds. The home page pokes the server as soon as it loads, so it's usually awake by the time you open a board; if it isn't, the board says "Waking up the server…" instead of a vague spinner, and New board doesn't wait for it.
 - **Honest limit: one server instance.** Boards live in one process's memory while open. Running several instances would need a shared adapter (e.g. Redis) and sticky sessions; for a portfolio-scale app, one instance keeps the design simple and correct.
 - **Node runs the server's TypeScript directly.** Node's built-in type stripping means no build step and no compiled output to deploy; `tsc` only type-checks.
 - **Stroke width stays constant when resizing.** Resizing changes size, and the width buttons change weight, the same as Figma's and Excalidraw's defaults.
@@ -162,6 +163,23 @@ No configuration is needed in development: without a database, boards are kept i
 
 `server/.env` is in `.gitignore`, so the connection string never reaches GitHub.
 
+## Deploy
+
+The app is static files on **Vercel**, the server runs on **Render**, and boards are stored in **MongoDB Atlas**. All three have free tiers.
+
+```
+ Phone / laptop ──► Vercel (the app)
+        │
+        └── socket + REST ──► Render (Node server) ──► MongoDB Atlas
+```
+
+1. **Atlas:** set up a cluster as described above. Under Network Access, allow `0.0.0.0/0`, because Render's addresses change.
+2. **Render:** New → Blueprint → pick this repo. `render.yaml` sets up the server (Node 24, install, start, health check). Paste your `MONGODB_URI` when asked; for `CLIENT_ORIGIN`, enter a placeholder such as `https://example.com` for now. Note the server's address, e.g. `https://inkroom-server.onrender.com`.
+3. **Vercel:** Add New → Project → import this repo. `vercel.json` handles the build. Under Environment Variables, set `VITE_SOCKET_URL` to the Render address, then deploy.
+4. **Back on Render:** set `CLIENT_ORIGIN` to your Vercel address, e.g. `https://inkroom.vercel.app`. Render redeploys by itself.
+
+Both hosts then redeploy on every push to `main`. Link previews pick up the Vercel address automatically; on another host, set `SITE_URL` when building.
+
 ### Scripts (from the repo root)
 
 | Command | What it does |
@@ -190,6 +208,7 @@ server/             Node + Express + Socket.IO
   src/storage/      BoardStore interface, MongoStore, MemoryStore
   src/sockets/      board events (join, validate, apply, relay, saved) and presence (who's here, cursors, selections, drafts)
   test/             integration tests with real socket clients, the REST API, persistence, a real throwaway MongoDB
+vercel.json         Vercel build (the app); render.yaml: Render blueprint (the server)
 shared/             Shared by client and server: types, board reducer, socket events, validation, limits, presence
 ```
 
@@ -202,6 +221,7 @@ shared/             Shared by client and server: types, board reducer, socket ev
 - [x] Real-time sync with Socket.IO
 - [x] Live cursors and presence
 - [x] MongoDB persistence and share links
-- [ ] PNG export, reconnect handling, deploy
+- [ ] Deploy (Vercel, Render, Atlas)
+- [ ] PNG export, keeping offline changes
 
 **Stretch goals:** Yjs (CRDT) instead of last-write-wins, board permissions, infinite canvas with pan and zoom, Playwright tests for two-browser sync.
