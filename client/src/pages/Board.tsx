@@ -4,12 +4,15 @@ import type { Shape } from '@shared/types'
 import { isBoardId } from '@shared/validate'
 import { Canvas } from '../components/Canvas'
 import { AvatarRow } from '../components/AvatarRow'
+import { BoardTitle } from '../components/BoardTitle'
+import { ShareMenu } from '../components/ShareMenu'
 import { HistoryControls } from '../components/HistoryControls'
 import { SaveStatus } from '../components/SaveStatus'
 import { Toast, type ToastData } from '../components/Toast'
 import { Toolbar } from '../components/Toolbar'
 import { useBoard } from '../hooks/useBoard'
 import { useBoardSync } from '../hooks/useBoardSync'
+import { useBoardTitle } from '../hooks/useBoardTitle'
 import { usePresence } from '../hooks/usePresence'
 import { useShareSelection } from '../hooks/useShareSelection'
 import { useShortcuts } from '../hooks/useShortcuts'
@@ -34,6 +37,7 @@ function Board({ boardId }: { boardId: string }) {
   const { shapes } = board
   // Before useBoardSync, so the presence listener is in place before the board is joined.
   const presence = usePresence(userId)
+  const boardTitle = useBoardTitle(boardId)
   const { status, saveState } = useBoardSync({ boardId, userId, outbox: board.outbox, applyRemote: board.applyRemote, reset: board.reset })
 
   const [tool, setToolState] = useState<Tool>('select')
@@ -161,7 +165,9 @@ function Board({ boardId }: { boardId: string }) {
         self={{ id: userId, name: presence.name, color: presence.color ?? '#71717a' }}
         status={status}
         onRename={presence.rename}
-      />
+      >
+        <ShareMenu title={boardTitle.title} />
+      </AvatarRow>
 
       {/* Way home, desktop only: on phones the top-left belongs to undo/redo. */}
       <div className="fixed top-5 left-5 z-10 hidden items-center gap-3 sm:flex">
@@ -171,6 +177,8 @@ function Board({ boardId }: { boardId: string }) {
         >
           Inkroom
         </Link>
+        <span aria-hidden className="-mx-2 text-line">/</span>
+        <BoardTitle title={boardTitle.title} onRename={boardTitle.rename} />
         <SaveStatus state={saveState} connection={status} />
       </div>
     </main>

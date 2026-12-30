@@ -10,7 +10,7 @@ export type InkroomSocket = Socket<ServerToClientEvents, ClientToServerEvents>
  * defaults to port 3001 on whatever host served the page, so opening the app
  * from your phone (http://192.168...:5173) still finds the server.
  */
-function serverUrl(): string {
+export function serverUrl(): string {
   const fromEnv = import.meta.env.VITE_SOCKET_URL as string | undefined
   if (fromEnv) return fromEnv
   if (import.meta.env.DEV) return `${location.protocol}//${location.hostname}:3001`

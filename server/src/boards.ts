@@ -1,4 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { boardReducer, type BoardAction, type BoardState } from '../../shared/board.ts'
+import type { BoardSummary } from '../../shared/boardMeta.ts'
 import type { Shape } from '../../shared/types.ts'
 import { DEFAULT_TITLE, type BoardStore, type StoredBoard } from './storage/types.ts'
 
@@ -95,6 +97,42 @@ export class Boards {
       .finally(() => this.loading.delete(id))
     this.loading.set(id, load)
     return load
+  }
+
+  /** Creates a new, empty board and saves it straight away, so it exists before anyone opens it. */
+  async create(title: string): Promise<BoardSummary> {
+    const now = Date.now()
+    // 9 random bytes -> 12 URL-safe characters: the same format as client-made ids.
+    const id = randomBytes(9).toString('base64url')
+    await this.store.save({ id, title, shapes: [], createdAt: now, updatedAt: now })
+    return { id, title, shapeCount: 0, createdAt: now, updatedAt: now }
+  }
+
+  /** What the API says about a board: from memory if it's open, else from the store. Null if it doesn't exist. */
+  async summary(id: string): Promise<BoardSummary | null> {
+    const board = this.live.get(id) ?? (this.loading.has(id) ? await this.open(id) : null)
+    if (board) return { id, title: board.title, shapeCount: board.state.shapes.length, createdAt: board.createdAt, updatedAt: board.updatedAt }
+    const stored = await this.store.load(id)
+    return stored && { id, title: stored.title, shapeCount: stored.shapes.length, createdAt: stored.createdAt, updatedAt: stored.updatedAt }
+  }
+
+  /**
+   * Renames a board. An open board is renamed in memory and saved like any
+   * other change; one nobody has open is renamed in the store directly.
+   * Returns false if the board doesn't exist.
+   */
+  async rename(id: string, title: string): Promise<boolean> {
+    const board = this.live.get(id) ?? (this.loading.has(id) ? await this.open(id) : null)
+    if (board) {
+      board.title = title
+      board.updatedAt = Date.now()
+      this.markDirty(board)
+      return true
+    }
+    const stored = await this.store.load(id)
+    if (!stored) return false
+    await this.store.save({ ...stored, title, updatedAt: Date.now() })
+    return true
   }
 
   /** Applies a change to an open board with the shared reducer, and schedules a save. */

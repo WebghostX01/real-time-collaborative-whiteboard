@@ -25,4 +25,4 @@ export interface BoardStore {
   close(): Promise<void>
 }
 
-export const DEFAULT_TITLE = 'Untitled board'
+export { DEFAULT_TITLE } from '../../../shared/boardMeta.ts'

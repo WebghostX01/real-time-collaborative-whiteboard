@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { LIMITS } from '@shared/limits'
 import { cleanName, initials, type PresenceUser } from '@shared/presence'
 import type { ConnectionStatus as Status } from '../hooks/useBoardSync'
@@ -11,6 +11,8 @@ interface AvatarRowProps {
   self: PresenceUser
   status: Status
   onRename: (name: string) => boolean
+  /** Shown to the right of the avatars (the Share button). */
+  children?: ReactNode
 }
 
 const AVATAR =
@@ -21,7 +23,7 @@ const AVATAR =
  * first, "+N" when the row is full. Click your own avatar to rename yourself.
  * While the connection is down, only you are shown: the list would be stale.
  */
-export function AvatarRow({ users, self, status, onRename }: AvatarRowProps) {
+export function AvatarRow({ users, self, status, onRename, children }: AvatarRowProps) {
   const [renaming, setRenaming] = useState(false)
   const { shown, hidden } = avatarLayout(status === 'connected' ? users : [], self)
   const count = shown.length + hidden.length
@@ -76,6 +78,7 @@ export function AvatarRow({ users, self, status, onRename }: AvatarRowProps) {
         )}
         {renaming && <RenamePopover name={self.name} onRename={onRename} onClose={() => setRenaming(false)} />}
       </div>
+      {children}
     </div>
   )
 }

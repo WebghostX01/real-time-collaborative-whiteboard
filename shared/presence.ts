@@ -2,6 +2,7 @@
 // valid name and colour are.
 
 import { LIMITS } from './limits.ts'
+import { cleanText } from './text.ts'
 
 /** One person on a board, as everyone else sees them. */
 export interface PresenceUser {
@@ -41,12 +42,7 @@ export const isPresenceColor = (v: unknown): v is string =>
  * too long, so the caller can refuse it.
  */
 export function cleanName(v: unknown): string | null {
-  if (typeof v !== 'string') return null
-  const name = v
-    .replace(/\p{Cc}/gu, ' ') // control characters (newlines, tabs, escapes...) become spaces
-    .replace(/\s+/g, ' ')
-    .trim()
-  return name.length > 0 && name.length <= LIMITS.maxNameLength ? name : null
+  return cleanText(v, LIMITS.maxNameLength)
 }
 
 /**

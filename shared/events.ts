@@ -26,6 +26,7 @@ export interface PresencePayload {
 
 export interface BoardStatePayload {
   shapes: Shape[]
+  title: string
   /** The server's clock (ms) when it replied, so clients can line their clocks up with it. */
   serverTime: number
 }
@@ -62,6 +63,8 @@ export interface ServerToClientEvents extends BoardChangeEvents {
    * caught up with the number of changes it sent.
    */
   'board:saved': (payload: { through: number }) => void
+  /** Someone renamed the board. */
+  'board:title': (payload: { title: string }) => void
   /** Sent to everyone on a board whenever someone joins, leaves or renames. */
   'presence:update': (payload: PresencePayload) => void
   // Live activity: the same events, stamped by the server with who sent them.

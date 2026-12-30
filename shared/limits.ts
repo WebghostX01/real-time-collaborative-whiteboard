@@ -14,6 +14,8 @@ export const LIMITS = {
   maxStringLength: 100,
   /** Characters in a display name. */
   maxNameLength: 32,
+  /** Characters in a board title. */
+  maxTitleLength: 60,
   /**
    * Shapes in one live preview (drawing, moving, resizing, typing). Moving
    * more than this at once still works; others just see it when you let go.

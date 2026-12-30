@@ -72,7 +72,7 @@ export function registerBoardHandlers(
   function sendState(): void {
     const boardId = socket.data.boardId
     const board = boardId ? boards.get(boardId) : undefined
-    if (board) socket.emit('board:state', { shapes: board.state.shapes, serverTime: Date.now() })
+    if (board) socket.emit('board:state', { shapes: board.state.shapes, title: board.title, serverTime: Date.now() })
   }
 
   /** A refused change: put the sender back in sync (rate-limited). */

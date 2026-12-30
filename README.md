@@ -23,14 +23,18 @@
 - 🖱️ **Inkroom's own cursors.** A custom arrow for selecting, a crosshair for shapes, and a pen cursor that previews the colour and size of the stroke you're about to draw. Everyone else's cursors use the same arrow, in their colour.
 - 🛡️ **A server that trusts nothing.** Every incoming event is validated and size-limited, and the server stamps who made each change, so nobody can pose as someone else.
 - 💾 **Boards are saved for good.** Every board is saved to MongoDB in the background and survives server restarts and redeploys. A "Saving… / Saved" indicator only says "Saved" once the database has confirmed every one of your changes.
+- 🔗 **Share in one tap.** A Share menu copies the link, opens your phone's share sheet, or shows a QR code so someone across the table can scan their way onto the board.
+- 🏷️ **Board titles, live.** Click "Untitled board" to name it. Every open tab, and the browser tab title, updates instantly.
+- 🗂️ **Your boards.** The home page lists boards you've opened in this browser, with a miniature of each and when it was last edited. No account needed.
 - ⌨️ **Keyboard first.** Every tool and colour has a shortcut, arrow keys nudge, and shortcuts stay quiet while you type.
 - 📱 **Mouse, trackpad, touch and stylus.** One pointer-event code path for all of them, with bigger grab areas for fingers, a thumb-friendly toolbar and a tap-to-delete button on phones.
 - ♿ **Accessible toolbar.** Labelled buttons, pressed states, visible focus rings.
 
 **Coming next**
 
-- Board titles, a share menu with a QR code, and "Your boards" on the home page
 - Export to PNG
+- Keeping changes made while offline, and sending them on reconnect
+- A live deployment
 
 ## Tech stack
 
@@ -73,12 +77,13 @@ A board is a list of shapes. Every change, whether you draw, move, resize or del
 | Event | Direction | Payload | When |
 |---|---|---|---|
 | `board:join` | client → server | boardId, userId, name, previous colour | Board page loads, and after a reconnect |
-| `board:state` | server → client | shapes, serverTime | Reply to join, or to put a client back in sync after a refused change |
+| `board:state` | server → client | shapes, title, serverTime | Reply to join, or to put a client back in sync after a refused change |
 | `shape:add` | both ways | shape | A shape is committed |
 | `shape:update` | both ways | id, changes, updatedAt, updatedBy | Move, resize, edit text |
 | `shape:delete` | both ways | id | Delete, or undo of an add |
 | `board:clear` | both ways | none | Clear board |
 | `board:saved` | server → client | through: how many of your changes are stored | After each save |
+| `board:title` | server → client | title | Someone renames the board |
 | `presence:update` | server → client | everyone on the board: id, name, colour | Someone joins, leaves or renames |
 | `user:update` | client → server | name | You rename yourself |
 | `cursor:move` | both ways | point (or null when the pointer leaves), plus userId from the server | Pointer moves, at most every 50 ms |
@@ -86,6 +91,19 @@ A board is a list of shapes. Every change, whether you draw, move, resize or del
 | `draft:update` | both ways | shapes as they look mid-action: being drawn, moved, resized or typed (empty when done), plus userId from the server | During any action, at most every 50 ms |
 
 The reducer actions use these exact names, and the event types live in `shared/events.ts`. A change from another user goes through the same code path as your own, and every payload is type-checked on both sides.
+
+### REST API
+
+Drawing goes over the socket; things that happen once go over plain HTTP.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| `POST` | `/api/boards` | optional `title` | `201` and the new board's summary, including its id |
+| `GET` | `/api/boards/:id` | none | the summary: id, title, shapeCount, createdAt, updatedAt (`404` if it doesn't exist) |
+| `PATCH` | `/api/boards/:id` | `title` | the updated summary; everyone on the board gets `board:title` |
+| `GET` | `/health` | none | `{ "ok": true }`, for the host's health checks |
+
+Bodies are capped at 2 KB, titles are tidied and limited to 60 characters, and each IP gets 60 API requests a minute (`429` with `Retry-After` past that).
 
 ## Decisions and trade-offs
 
@@ -108,6 +126,10 @@ The reducer actions use these exact names, and the event types live in `shared/e
 - **One document per board.** A board is always loaded and saved whole, so one document is one read to open and one write to save. The trade-off is MongoDB's 16 MB document limit, so boards are capped at about 8 MB. Shapes are re-validated when loaded, so a bad document can't break a board.
 - **"Saved" is exact, not hopeful.** Each tab counts the changes it sends; the server counts them as they arrive and, when the database confirms a save, tells each tab how many of its changes are stored. Both sides count the same messages in the same order, so "Saved" never appears early.
 - **One storage interface, two backends.** `MongoStore` in production, `MemoryStore` for development and tests, so cloning the repo and running `npm run dev` works without a database. MongoDB-specific code is tested against a real, throwaway MongoDB (mongodb-memory-server).
+- **Socket for drawing, REST for one-off actions.** Creating a board, reading its summary and renaming it are request-and-response by nature, so they're plain HTTP with clear status codes. A rename then goes out to everyone on the board over the socket, so open tabs update without polling.
+- **The server makes board ids.** `POST /api/boards` generates the id from 9 random bytes (12 URL-safe characters, about 4.7 × 10²¹ possibilities), since a board link is its only key. If the server can't be reached, the app makes an equally long random id itself and the board is created on first join.
+- **"Your boards" lives in the browser, not an account.** The list and the miniatures come from localStorage, and the server only fills in the latest title and edit time. Nothing to sign up for, nothing to leak; the trade-off is that the list doesn't follow you to another device.
+- **The QR code is drawn as one SVG path.** A tiny encoder (uqr) produces the modules, and each row of dark modules becomes one rectangle in a single path: sharp at any size, with no image or canvas.
 - **Honest limit: one server instance.** Boards live in one process's memory while open. Running several instances would need a shared adapter (e.g. Redis) and sticky sessions; for a portfolio-scale app, one instance keeps the design simple and correct.
 - **Node runs the server's TypeScript directly.** Node's built-in type stripping means no build step and no compiled output to deploy; `tsc` only type-checks.
 - **Stroke width stays constant when resizing.** Resizing changes size, and the width buttons change weight, the same as Figma's and Excalidraw's defaults.
@@ -127,7 +149,18 @@ This starts the socket server on port 3001 and the app with Vite. Open the URL V
 
 To try it on your phone, run `npm run dev -w server` in one terminal and `npm run dev -w client -- --host` in another, then open the "Network" URL on the same Wi-Fi.
 
-No configuration is needed in development: without a database, boards are kept in memory. To save them for real, put a MongoDB connection string in `server/.env` as `MONGODB_URI` (see `server/.env.example`). For production you also need `CLIENT_ORIGIN`, and the client needs `VITE_SOCKET_URL`.
+No configuration is needed in development: without a database, boards are kept in memory and the server's startup log says so. For production you also need `CLIENT_ORIGIN`, and the client needs `VITE_SOCKET_URL`.
+
+### Saving boards with MongoDB Atlas (free)
+
+1. Create a free account at [mongodb.com/atlas](https://www.mongodb.com/atlas) and create a cluster on the free **M0** tier.
+2. Under **Database Access**, add a database user with a password, with read and write access.
+3. Under **Network Access**, allow your current IP for local development. For a host like Render, whose outgoing IPs change, allow `0.0.0.0/0`; the database user's password is then what protects it.
+4. Click **Connect → Drivers** and copy the connection string.
+5. Copy `server/.env.example` to `server/.env` and set `MONGODB_URI` to that string, with your password filled in. `MONGODB_DB` defaults to `inkroom`.
+6. Restart `npm run dev`. The startup log now says "Boards are saved to MongoDB".
+
+`server/.env` is in `.gitignore`, so the connection string never reaches GitHub.
 
 ### Scripts (from the repo root)
 
@@ -142,18 +175,21 @@ No configuration is needed in development: without a database, boards are kept i
 
 ```
 client/             React app (Vite)
-  src/pages/        Home, Board, NotFound
+  src/pages/        Home (with "Your boards"), Board, NotFound
   src/components/   Canvas, Toolbar, HistoryControls, ShapeView, SelectionOverlay, SelectionActions, TextEditor,
-                    AvatarRow, RemoteCursors, RemoteActivity (others' drafts and selections), ConnectionStatus
-  src/hooks/        useBoard, useBoardSync, usePresence, useLiveByUser, useShareSelection, useDrawing, useSelectTool, useShortcuts
+                    AvatarRow, RemoteCursors, RemoteActivity (others' selections), ConnectionStatus, SaveStatus,
+                    BoardTitle, ShareMenu
+  src/hooks/        useBoard, useBoardSync, useBoardTitle, usePresence, useLiveByUser, useShareSelection, useShareCursor,
+                    useDrawing, useSelectTool, useShortcuts
   src/lib/          geometry, hit testing, resize maths, clock sync, custom cursors, easing, throttling, live sending,
-                    identity, socket, storage, tools
+                    identity, socket, REST client, recent boards, miniatures, QR codes, relative times, storage, tools
   src/store/        undo history and outbox
 server/             Node + Express + Socket.IO
-  src/boards.ts     open boards: working copy in memory, background saving, size limit
+  src/boards.ts     open boards: working copy in memory, background saving, size limit, create and rename
+  src/routes/       REST API (create, summary, rename) with a per-IP rate limit
   src/storage/      BoardStore interface, MongoStore, MemoryStore
   src/sockets/      board events (join, validate, apply, relay, saved) and presence (who's here, cursors, selections, drafts)
-  test/             integration tests with real socket clients, persistence, a real throwaway MongoDB
+  test/             integration tests with real socket clients, the REST API, persistence, a real throwaway MongoDB
 shared/             Shared by client and server: types, board reducer, socket events, validation, limits, presence
 ```
 
@@ -165,7 +201,7 @@ shared/             Shared by client and server: types, board reducer, socket ev
 - [x] Undo, redo and local saving
 - [x] Real-time sync with Socket.IO
 - [x] Live cursors and presence
-- [ ] MongoDB persistence and share links
+- [x] MongoDB persistence and share links
 - [ ] PNG export, reconnect handling, deploy
 
 **Stretch goals:** Yjs (CRDT) instead of last-write-wins, board permissions, infinite canvas with pan and zoom, Playwright tests for two-browser sync.

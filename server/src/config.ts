@@ -32,4 +32,7 @@ export const config = {
   /** ...and at least this often while people keep drawing. */
   maxSaveWaitMs: 10_000,
   maxBoardBytes: LIMITS.maxBoardBytes,
+  /** REST API: requests per minute per address. */
+  apiRateLimit: { max: 60, windowMs: 60_000 },
+  isProduction,
 }

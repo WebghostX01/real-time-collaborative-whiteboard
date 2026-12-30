@@ -4,6 +4,8 @@ import { Server } from 'socket.io'
 import type { ClientToServerEvents, ServerToClientEvents, SocketData } from '../../shared/events.ts'
 import { Boards, type BoardsOptions } from './boards.ts'
 import { config } from './config.ts'
+import type { RateLimitOptions } from './rateLimit.ts'
+import { boardsRouter } from './routes/boards.ts'
 import { createSaveNotifier, registerBoardHandlers } from './sockets/board.ts'
 import { registerPresenceHandlers } from './sockets/presence.ts'
 import { MemoryStore } from './storage/memoryStore.ts'
@@ -13,6 +15,8 @@ import type { BoardStore } from './storage/types.ts'
 export interface ServerOptions extends Partial<Pick<BoardsOptions, 'saveDelayMs' | 'maxSaveWaitMs' | 'maxBoardBytes' | 'retryMs'>> {
   /** Where boards are saved. Defaults to memory. */
   store?: BoardStore
+  /** REST API rate limit (tests use a small one). */
+  apiRateLimit?: RateLimitOptions
 }
 
 /**
@@ -25,9 +29,29 @@ export function createInkroomServer(options: ServerOptions = {}) {
   const store = options.store ?? new MemoryStore()
 
   const app = express()
+  // Behind a host's proxy (Render), trust it to say who the real client is, for rate limiting.
+  if (config.isProduction) app.set('trust proxy', 1)
+  app.disable('x-powered-by')
+
   // Hosts like Render ping this to know the server is up.
   app.get('/health', (_req, res) => {
     res.json({ ok: true })
+  })
+
+  // The app runs on another address (Netlify/Vercel) than this server, so the
+  // browser needs permission (CORS) to call the API. Only allowed origins get it.
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin
+    const allowed = config.clientOrigin === true || (origin !== undefined && config.clientOrigin.includes(origin))
+    if (origin && allowed) {
+      res.set('Access-Control-Allow-Origin', origin)
+      res.set('Vary', 'Origin')
+      res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS')
+      res.set('Access-Control-Allow-Headers', 'Content-Type')
+      res.set('Access-Control-Max-Age', '600')
+    }
+    if (req.method === 'OPTIONS') return void res.sendStatus(204) // the browser's "may I?" check
+    next()
   })
 
   const httpServer = createServer(app)
@@ -44,6 +68,8 @@ export function createInkroomServer(options: ServerOptions = {}) {
     retryMs: options.retryMs,
     ...notifier,
   })
+
+  app.use('/api/boards', boardsRouter(boards, io, options.apiRateLimit ?? config.apiRateLimit))
 
   io.on('connection', (socket) => {
     const presence = registerPresenceHandlers(io, socket)
