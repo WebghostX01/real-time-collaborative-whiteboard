@@ -5,6 +5,7 @@ import { isBoardId } from '@shared/validate'
 import { Canvas } from '../components/Canvas'
 import { AvatarRow } from '../components/AvatarRow'
 import { HistoryControls } from '../components/HistoryControls'
+import { SaveStatus } from '../components/SaveStatus'
 import { Toast, type ToastData } from '../components/Toast'
 import { Toolbar } from '../components/Toolbar'
 import { useBoard } from '../hooks/useBoard'
@@ -33,7 +34,7 @@ function Board({ boardId }: { boardId: string }) {
   const { shapes } = board
   // Before useBoardSync, so the presence listener is in place before the board is joined.
   const presence = usePresence(userId)
-  const { status } = useBoardSync({ boardId, userId, outbox: board.outbox, applyRemote: board.applyRemote, reset: board.reset })
+  const { status, saveState } = useBoardSync({ boardId, userId, outbox: board.outbox, applyRemote: board.applyRemote, reset: board.reset })
 
   const [tool, setToolState] = useState<Tool>('select')
   const [color, setColor] = useState<string>(COLORS[0].value)
@@ -163,12 +164,15 @@ function Board({ boardId }: { boardId: string }) {
       />
 
       {/* Way home, desktop only: on phones the top-left belongs to undo/redo. */}
-      <Link
-        to="/"
-        className="fixed top-5 left-5 z-10 hidden rounded-lg px-2 py-1 text-sm font-semibold tracking-tight text-ink/70 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent sm:block"
-      >
-        Inkroom
-      </Link>
+      <div className="fixed top-5 left-5 z-10 hidden items-center gap-3 sm:flex">
+        <Link
+          to="/"
+          className="rounded-lg px-2 py-1 text-sm font-semibold tracking-tight text-ink/70 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          Inkroom
+        </Link>
+        <SaveStatus state={saveState} connection={status} />
+      </div>
     </main>
   )
 }

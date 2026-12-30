@@ -22,14 +22,14 @@
 - 🧑‍🤝‍🧑 **Who's here, at a glance.** An avatar row shows everyone on the board. Each person gets a friendly random name (click your avatar to rename yourself) and a colour nobody else on the board has.
 - 🖱️ **Inkroom's own cursors.** A custom arrow for selecting, a crosshair for shapes, and a pen cursor that previews the colour and size of the stroke you're about to draw. Everyone else's cursors use the same arrow, in their colour.
 - 🛡️ **A server that trusts nothing.** Every incoming event is validated and size-limited, and the server stamps who made each change, so nobody can pose as someone else.
-- 💾 **Nothing lost on refresh.** The board is saved locally after each burst of changes, and saved data is validated shape by shape, so a corrupted save can't crash the app.
+- 💾 **Boards are saved for good.** Every board is saved to MongoDB in the background and survives server restarts and redeploys. A "Saving… / Saved" indicator only says "Saved" once the database has confirmed every one of your changes.
 - ⌨️ **Keyboard first.** Every tool and colour has a shortcut, arrow keys nudge, and shortcuts stay quiet while you type.
 - 📱 **Mouse, trackpad, touch and stylus.** One pointer-event code path for all of them, with bigger grab areas for fingers, a thumb-friendly toolbar and a tap-to-delete button on phones.
 - ♿ **Accessible toolbar.** Labelled buttons, pressed states, visible focus rings.
 
 **Coming next**
 
-- Boards saved to MongoDB and shareable by link
+- Board titles, a share menu with a QR code, and "Your boards" on the home page
 - Export to PNG
 
 ## Tech stack
@@ -39,7 +39,7 @@
 | Frontend | React 19, TypeScript, Tailwind CSS v4, Vite, React Router |
 | Drawing | SVG, [perfect-freehand](https://github.com/steveruizok/perfect-freehand) |
 | Realtime | Node (running TypeScript natively), Express, Socket.IO |
-| Database *(planned)* | MongoDB Atlas, Mongoose |
+| Database | MongoDB (Atlas in production) with the official driver; a throwaway MongoDB in tests |
 | Testing | Vitest: unit tests, plus integration tests with a real server and real socket clients |
 | Hosting *(planned)* | Netlify or Vercel (frontend), Render (socket server) |
 
@@ -58,14 +58,15 @@ A board is a list of shapes. Every change, whether you draw, move, resize or del
              │    one room per board    │
              │           │              │
              │           ▼              │
-             │   MongoDB (Phase 4)      │
+             │   MongoDB (saved in the   │
+             │   background)            │
 ```
 
 1. The browser applies a change locally first, so drawing feels instant.
 2. The change goes to the socket server as an event.
 3. The server validates it, applies it to its copy of the board with the same reducer the browser uses, and sends it to everyone else in the same room.
 4. A late joiner, or a tab that reconnects, gets the server's whole board in one `board:state`.
-5. *(Phase 4)* The server saves the board to MongoDB so it survives a restart.
+5. The server saves the board to MongoDB in the background, so it survives a restart.
 
 ### Socket events
 
@@ -77,6 +78,7 @@ A board is a list of shapes. Every change, whether you draw, move, resize or del
 | `shape:update` | both ways | id, changes, updatedAt, updatedBy | Move, resize, edit text |
 | `shape:delete` | both ways | id | Delete, or undo of an add |
 | `board:clear` | both ways | none | Clear board |
+| `board:saved` | server → client | through: how many of your changes are stored | After each save |
 | `presence:update` | server → client | everyone on the board: id, name, colour | Someone joins, leaves or renames |
 | `user:update` | client → server | name | You rename yourself |
 | `cursor:move` | both ways | point (or null when the pointer leaves), plus userId from the server | Pointer moves, at most every 50 ms |
@@ -102,6 +104,11 @@ The reducer actions use these exact names, and the event types live in `shared/e
 - **The presence list is the single source of truth for who's here.** Cursors, selections and drafts belong to whoever sent them; when someone drops out of the presence list, everything of theirs disappears with them. No separate "remove my cursor" message can get lost.
 - **Cursors are eased, not just drawn.** Positions arrive 20 times a second; every frame, each remote cursor moves part of the way towards its latest position (time-based, so it looks the same at 60 or 120 Hz). The animation writes straight to the DOM instead of re-rendering React, and stops once every cursor has arrived.
 - **The server hands out colours.** You keep your colour after a refresh if it's still free; otherwise you get the least-used one, so nobody on a board shares a colour while free ones remain.
+- **Working copy in memory, saved in the background.** The server applies changes to its in-memory copy instantly and writes to MongoDB about 2 seconds after a board goes quiet, at least every 10 seconds while people keep drawing, immediately when the last person leaves, and for every board on shutdown. One write per burst of activity instead of one per stroke, and drawing never waits on the database. The server is the only writer, so each save simply replaces the stored board: nothing to merge.
+- **One document per board.** A board is always loaded and saved whole, so one document is one read to open and one write to save. The trade-off is MongoDB's 16 MB document limit, so boards are capped at about 8 MB. Shapes are re-validated when loaded, so a bad document can't break a board.
+- **"Saved" is exact, not hopeful.** Each tab counts the changes it sends; the server counts them as they arrive and, when the database confirms a save, tells each tab how many of its changes are stored. Both sides count the same messages in the same order, so "Saved" never appears early.
+- **One storage interface, two backends.** `MongoStore` in production, `MemoryStore` for development and tests, so cloning the repo and running `npm run dev` works without a database. MongoDB-specific code is tested against a real, throwaway MongoDB (mongodb-memory-server).
+- **Honest limit: one server instance.** Boards live in one process's memory while open. Running several instances would need a shared adapter (e.g. Redis) and sticky sessions; for a portfolio-scale app, one instance keeps the design simple and correct.
 - **Node runs the server's TypeScript directly.** Node's built-in type stripping means no build step and no compiled output to deploy; `tsc` only type-checks.
 - **Stroke width stays constant when resizing.** Resizing changes size, and the width buttons change weight, the same as Figma's and Excalidraw's defaults.
 
@@ -120,7 +127,7 @@ This starts the socket server on port 3001 and the app with Vite. Open the URL V
 
 To try it on your phone, run `npm run dev -w server` in one terminal and `npm run dev -w client -- --host` in another, then open the "Network" URL on the same Wi-Fi.
 
-No configuration is needed in development. For production, see `server/.env.example` (`PORT`, `CLIENT_ORIGIN`); the client needs `VITE_SOCKET_URL`.
+No configuration is needed in development: without a database, boards are kept in memory. To save them for real, put a MongoDB connection string in `server/.env` as `MONGODB_URI` (see `server/.env.example`). For production you also need `CLIENT_ORIGIN`, and the client needs `VITE_SOCKET_URL`.
 
 ### Scripts (from the repo root)
 
@@ -143,8 +150,10 @@ client/             React app (Vite)
                     identity, socket, storage, tools
   src/store/        undo history and outbox
 server/             Node + Express + Socket.IO
-  src/sockets/      board events (join, validate, apply, relay) and presence (who's here, cursors, selections, drafts)
-  test/             integration tests with real socket clients
+  src/boards.ts     open boards: working copy in memory, background saving, size limit
+  src/storage/      BoardStore interface, MongoStore, MemoryStore
+  src/sockets/      board events (join, validate, apply, relay, saved) and presence (who's here, cursors, selections, drafts)
+  test/             integration tests with real socket clients, persistence, a real throwaway MongoDB
 shared/             Shared by client and server: types, board reducer, socket events, validation, limits, presence
 ```
 

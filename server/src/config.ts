@@ -24,4 +24,12 @@ export const config = {
   maxMessageBytes: 1_000_000,
   /** Shapes allowed on one board (a setting, so tests can use a small number). */
   maxShapesPerBoard: Number(process.env.MAX_SHAPES_PER_BOARD ?? LIMITS.maxShapesPerBoard),
+  /** MongoDB connection string. Without one, boards are kept in memory (fine for development). */
+  mongoUri: process.env.MONGODB_URI || null,
+  mongoDb: process.env.MONGODB_DB || 'inkroom',
+  /** Save a board this long after it goes quiet... */
+  saveDelayMs: 2000,
+  /** ...and at least this often while people keep drawing. */
+  maxSaveWaitMs: 10_000,
+  maxBoardBytes: LIMITS.maxBoardBytes,
 }

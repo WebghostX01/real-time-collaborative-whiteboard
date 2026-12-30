@@ -56,6 +56,12 @@ export interface ClientToServerEvents extends BoardChangeEvents {
 
 export interface ServerToClientEvents extends BoardChangeEvents {
   'board:state': (payload: BoardStatePayload) => void
+  /**
+   * The board has been saved to the database, including the first `through`
+   * changes this connection sent. A tab shows "Saved" once `through` has
+   * caught up with the number of changes it sent.
+   */
+  'board:saved': (payload: { through: number }) => void
   /** Sent to everyone on a board whenever someone joins, leaves or renames. */
   'presence:update': (payload: PresencePayload) => void
   // Live activity: the same events, stamped by the server with who sent them.
@@ -70,6 +76,8 @@ export interface SocketData {
   userId?: string
   name?: string
   color?: string
+  /** How many board changes this connection has sent (counted on arrival, valid or not). */
+  changes?: number
 }
 
 /** The board actions that can be sent as socket events (board:state only ever comes from the server). */

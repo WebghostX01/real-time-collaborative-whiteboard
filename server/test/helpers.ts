@@ -5,9 +5,9 @@ import type { AddressInfo } from 'node:net'
 import { io as connect, type Socket } from 'socket.io-client'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import type { ClientToServerEvents, ServerToClientEvents } from '../../shared/events.ts'
-import { createInkroomServer } from '../src/index.ts'
+import { createInkroomServer, type ServerOptions } from '../src/index.ts'
 import { resetPresence } from '../src/presence.ts'
-import { resetBoards } from '../src/store.ts'
+import { MemoryStore } from '../src/storage/memoryStore.ts'
 
 export type Client = Socket<ServerToClientEvents, ClientToServerEvents>
 type Payload<E extends keyof ServerToClientEvents> = Parameters<ServerToClientEvents[E]>[0]
@@ -20,8 +20,9 @@ export const QUIET_MS = 200
  * Starts a fresh server for the test file and closes every client after each
  * test. Call once at the top of a test file.
  */
-export function useTestServer() {
-  const server = createInkroomServer()
+export function useTestServer(options: ServerOptions = {}) {
+  const store = new MemoryStore()
+  const server = createInkroomServer({ store, ...options })
   const clients: Client[] = []
   let url = ''
 
@@ -35,7 +36,8 @@ export function useTestServer() {
     clients.length = 0
     // Let the server notice the disconnects before the next test starts.
     await new Promise((r) => setTimeout(r, 20))
-    resetBoards()
+    server.boards.clear()
+    store.clear()
     resetPresence()
   })
 
@@ -43,16 +45,16 @@ export function useTestServer() {
     await server.io.close()
   })
 
-  /** A connected client that hasn't joined a board. */
-  function client(): Client {
-    const c: Client = connect(url, { transports: ['websocket'], forceNew: true })
+  /** A connected client that hasn't joined a board (to this server, or another one by url). */
+  function client(to = url): Client {
+    const c: Client = connect(to, { transports: ['websocket'], forceNew: true })
     clients.push(c)
     return c
   }
 
   /** Connects a client and joins a board; resolves once the board's state has arrived. */
-  async function join(boardId = 'boardAAAA01', userId = 'alice', extra: { name?: string; color?: string } = {}) {
-    const c = client()
+  async function join(boardId = 'boardAAAA01', userId = 'alice', extra: { name?: string; color?: string; url?: string } = {}) {
+    const c = client(extra.url)
     const state = next(c, 'board:state')
     // Listen before joining: the presence list follows the board state immediately.
     const presence = next(c, 'presence:update')
@@ -62,7 +64,7 @@ export function useTestServer() {
     return { client: c, state: received, presence }
   }
 
-  return { client, join }
+  return { client, join, server, store, url: () => url }
 }
 
 /** Resolves with the next `event` this client receives, or TIMEOUT. */

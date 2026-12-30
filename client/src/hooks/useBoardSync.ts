@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { emitAction, type ServerToClientEvents } from '@shared/events'
 import type { Shape } from '@shared/types'
 import { parseShapes } from '@shared/validate'
 import { syncClock } from '../lib/clock'
 import { getName, getPreferredColor } from '../lib/identity'
+import { createSaveTracker } from '../lib/saveTracker'
 import { getSocket } from '../lib/socket'
 import type { BoardAction } from '../store/boardReducer'
 import type { OutboxItem } from '../store/history'
@@ -11,7 +12,7 @@ import type { OutboxItem } from '../store/history'
 export type ConnectionStatus = 'connecting' | 'connected' | 'offline'
 
 /** The server events this hook handles. Presence and cursors have hooks of their own. */
-type BoardEvent = 'board:state' | 'shape:add' | 'shape:update' | 'shape:delete' | 'board:clear'
+type BoardEvent = 'board:state' | 'board:saved' | 'shape:add' | 'shape:update' | 'shape:delete' | 'board:clear'
 
 interface SyncOptions {
   boardId: string
@@ -29,6 +30,10 @@ interface SyncOptions {
  */
 export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: SyncOptions) {
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
+  const [tracker] = useState(createSaveTracker)
+  const saveState = useSyncExternalStore(tracker.subscribe, tracker.getState)
+  /** True once the server has answered our join with the board: only then are changes sent. */
+  const joined = useRef(false)
 
   useEffect(() => {
     const socket = getSocket()
@@ -40,6 +45,8 @@ export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: Sy
     let joinSentAt: number | null = null
     const onConnect = () => {
       setStatus('connected')
+      joined.current = false
+      tracker.reset() // the server counts this connection's changes from zero too
       joinSentAt = Date.now()
       // Name and colour are read at join time, so a rename made while offline goes out on reconnect.
       socket.emit('board:join', { boardId, userId, name: getName(), color: getPreferredColor() })
@@ -52,10 +59,12 @@ export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: Sy
         if (joinSentAt !== null) {
           syncClock(joinSentAt, serverTime) // from now on, our timestamps are in server time
           joinSentAt = null
+          joined.current = true
         }
         // The server is the source of truth; check its data anyway rather than trust it blindly.
         reset(parseShapes(shapes))
       },
+      'board:saved': ({ through }) => tracker.saved(through),
       'shape:add': ({ shape, index }) => applyRemote({ type: 'shape:add', shape, index }),
       'shape:update': ({ id, changes, updatedAt, updatedBy }) => applyRemote({ type: 'shape:update', id, changes, updatedAt, updatedBy }),
       'shape:delete': ({ id }) => applyRemote({ type: 'shape:delete', id }),
@@ -79,7 +88,7 @@ export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: Sy
       for (const [event, handler] of Object.entries(handlers)) socket.off(event as BoardEvent, handler as never)
       socket.disconnect()
     }
-  }, [boardId, userId, applyRemote, reset])
+  }, [boardId, userId, applyRemote, reset, tracker])
 
   // Send what's new in the outbox. Anything already there when the board
   // opened was sent in an earlier session, so start counting from its end.
@@ -90,13 +99,18 @@ export function useBoardSync({ boardId, userId, outbox, applyRemote, reset }: Sy
     sentSeq.current = fresh[fresh.length - 1].seq
 
     const socket = getSocket()
-    // While offline, changes stay local only: on reconnect the server's board
-    // replaces ours. (Phase 5 will keep offline changes and replay them.)
-    if (!socket.connected) return
+    // While offline, or before the server has sent the board, changes stay
+    // local only: the server's board replaces ours when it arrives.
+    // (Phase 5 will keep offline changes and replay them.)
+    if (!socket.connected || !joined.current) return
+    let count = 0
     for (const { action } of fresh) {
-      if (action.type !== 'board:state') emitAction(socket, action)
+      if (action.type === 'board:state') continue
+      emitAction(socket, action)
+      count++
     }
-  }, [outbox])
+    tracker.sent(count)
+  }, [outbox, tracker])
 
-  return { status }
+  return { status, saveState }
 }

@@ -22,6 +22,11 @@ export const LIMITS = {
   /** Shapes on one board. */
   maxShapesPerBoard: 5000,
   /**
+   * Size of one board, roughly in bytes of JSON. A board is one MongoDB
+   * document, and a document can't exceed 16 MB: this keeps well clear of that.
+   */
+  maxBoardBytes: 8_000_000,
+  /**
    * How far ahead of the server's clock a timestamp may be (ms). Clients sync
    * their clocks to the server, so anything well beyond this is a bug or a
    * cheat trying to win every clash.
