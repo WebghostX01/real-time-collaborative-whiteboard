@@ -2,7 +2,9 @@ import type { Server, Socket } from 'socket.io'
 import type { ClientToServerEvents, ServerToClientEvents, SocketData } from '../../../shared/events.ts'
 import { LIMITS } from '../../../shared/limits.ts'
 import { cleanName, isBoardPoint, pickColor } from '../../../shared/presence.ts'
+import type { Shape } from '../../../shared/types.ts'
 import { isShape } from '../../../shared/validate.ts'
+import { createLiveRelay } from '../liveRelay.ts'
 import { addPresence, colorsTaken, removePresence, renamePresence, usersOn } from '../presence.ts'
 
 type InkroomServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>
@@ -12,10 +14,11 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isShortString = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= LIMITS.maxStringLength
 
 /**
- * Clients send cursors and drafts at most every ~50 ms. Anything much faster
- * is a bug or a flood, and is dropped rather than passed on to everyone.
+ * Clients send cursors and drafts at most every ~50 ms, so passing on at most
+ * one per 15 ms leaves room for network jitter while capping floods.
+ * Too-soon messages are held, not dropped (see liveRelay.ts).
  */
-const MIN_LIVE_INTERVAL_MS = 15
+const LIVE = { minIntervalMs: 15, settleMs: 200 }
 
 /**
  * Presence for one connection: who's on the board, with their name and colour.
@@ -34,6 +37,9 @@ export function registerPresenceHandlers(io: InkroomServer, socket: InkroomSocke
     if (!boardId || !userId || !name) return
 
     if (previousBoardId) {
+      // Nothing still waiting for the old board may leak onto the new one.
+      cursor.reset()
+      draft.reset()
       removePresence(previousBoardId, socket.id)
       if (previousBoardId !== boardId) broadcast(previousBoardId)
     }
@@ -60,28 +66,26 @@ export function registerPresenceHandlers(io: InkroomServer, socket: InkroomSocke
   // in the presence list. The sender's id comes from the connection, so
   // nobody can move someone else's cursor.
 
-  let lastCursor = 0
-  let lastDraft = 0
-
-  /** True if this event came too soon after the previous one of its kind. */
-  function tooSoon(last: number): boolean {
-    return Date.now() - last < MIN_LIVE_INTERVAL_MS
-  }
+  // Volatile while moving (if a connection is busy, an old position is
+  // dropped rather than queued); reliable for the final position and for
+  // "stopped", which must arrive. The board travels with each message, so a
+  // held one can't land on a board this connection has since left.
+  const cursor = createLiveRelay<{ boardId: string; userId: string; point: [number, number] | null }>(
+    ({ boardId, ...msg }, reliable) => (reliable ? socket.to(boardId) : socket.to(boardId).volatile).emit('cursor:move', msg),
+    LIVE,
+  )
+  const draft = createLiveRelay<{ boardId: string; userId: string; shapes: Shape[] }>(
+    ({ boardId, ...msg }, reliable) => (reliable ? socket.to(boardId) : socket.to(boardId).volatile).emit('draft:update', msg),
+    LIVE,
+  )
 
   socket.on('cursor:move', (payload) => {
     const { boardId, userId } = socket.data
     if (!boardId || !userId || !isObject(payload)) return
     const { point } = payload
-    if (point === null) {
-      // "Left the board" must arrive, so it isn't volatile.
-      socket.to(boardId).emit('cursor:move', { userId, point: null })
-      return
-    }
-    if (!isBoardPoint(point) || tooSoon(lastCursor)) return
-    lastCursor = Date.now()
-    // Volatile: if the connection is busy, drop this position rather than
-    // queue it. Only the newest position matters.
-    socket.to(boardId).volatile.emit('cursor:move', { userId, point: [point[0], point[1]] })
+    if (point === null) return cursor.stop({ boardId, userId, point: null }) // "left the board"
+    if (!isBoardPoint(point)) return
+    cursor.push({ boardId, userId, point: [point[0], point[1]] })
   })
 
   socket.on('selection:change', (payload) => {
@@ -97,20 +101,16 @@ export function registerPresenceHandlers(io: InkroomServer, socket: InkroomSocke
     if (!boardId || !userId || !isObject(payload)) return
     const list = payload.shapes
     if (!Array.isArray(list) || list.length > LIMITS.maxLiveShapes) return
-    if (list.length === 0) {
-      // "Done" must arrive, so it isn't volatile.
-      socket.to(boardId).emit('draft:update', { userId, shapes: [] })
-      return
-    }
-    if (tooSoon(lastDraft)) return
+    if (list.length === 0) return draft.stop({ boardId, userId, shapes: [] }) // "done"
     const shapes = list.map((s) => (isObject(s) ? { ...s, updatedBy: userId } : s))
     if (!shapes.every(isShape)) return
-    lastDraft = Date.now()
-    socket.to(boardId).volatile.emit('draft:update', { userId, shapes })
+    draft.push({ boardId, userId, shapes })
   })
 
   // Closing the tab, refreshing or losing the connection: tell the others.
   socket.on('disconnect', () => {
+    cursor.reset()
+    draft.reset()
     const boardId = socket.data.boardId
     if (!boardId) return
     removePresence(boardId, socket.id)

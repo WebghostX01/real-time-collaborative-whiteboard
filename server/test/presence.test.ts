@@ -184,16 +184,40 @@ describe('live activity', () => {
     expect(await toB).toBe(TIMEOUT)
   })
 
-  it('drops cursor floods instead of passing every one on', async () => {
+  it("caps cursor floods, but the burst's final position always arrives", async () => {
+    // Over a real network, positions sent 50 ms apart can arrive bunched up;
+    // the last one is where the cursor stopped, so it must never be dropped.
     const { a, b } = await aliceAndBob()
-    let received = 0
-    b.client.on('cursor:move', () => received++)
+    const received: Array<[number, number] | null> = []
+    b.client.on('cursor:move', ({ point }) => received.push(point))
 
     for (let i = 0; i < 10; i++) a.client.emit('cursor:move', { point: [i, i] })
-    await new Promise((r) => setTimeout(r, QUIET_MS))
+    await new Promise((r) => setTimeout(r, 400)) // past the settle resend
 
-    expect(received).toBeGreaterThanOrEqual(1)
-    expect(received).toBeLessThan(10)
+    expect(received.length).toBeLessThan(10)
+    expect(received.at(-1)).toEqual([9, 9])
+  })
+
+  it('a held position never arrives after "left the board"', async () => {
+    const { a, b } = await aliceAndBob()
+    const received: Array<[number, number] | null> = []
+    b.client.on('cursor:move', ({ point }) => received.push(point))
+
+    a.client.emit('cursor:move', { point: [1, 1] })
+    a.client.emit('cursor:move', { point: [2, 2] }) // held for a moment
+    a.client.emit('cursor:move', { point: null })
+    await new Promise((r) => setTimeout(r, 400))
+
+    expect(received.at(-1)).toBeNull()
+  })
+
+  it("a burst of live previews ends on the newest one", async () => {
+    const { a, b } = await aliceAndBob()
+    const ids: string[] = []
+    b.client.on('draft:update', ({ shapes }) => ids.push(shapes.map((s) => s.id).join()))
+    for (let i = 0; i < 5; i++) a.client.emit('draft:update', { shapes: [rect(`p${i}`)] })
+    await new Promise((r) => setTimeout(r, 400))
+    expect(ids.at(-1)).toBe('p4')
   })
 
   it('passes selections on, and drops malformed ones', async () => {
@@ -214,7 +238,7 @@ describe('live activity', () => {
     a.client.emit('draft:update', { shapes: [rect('d1'), rect('d2')] })
     expect(await toB).toMatchObject({ userId: 'alice', shapes: [{ id: 'd1', updatedBy: 'alice' }, { id: 'd2', updatedBy: 'alice' }] })
 
-    await new Promise((r) => setTimeout(r, 20)) // past the flood guard
+    await new Promise((r) => setTimeout(r, 300)) // past the reliable resend of that preview
     const junk = next(b.client, 'draft:update', QUIET_MS)
     a.client.emit('draft:update', { shapes: [rect('d3'), { ...rect('d4'), width: -5 }] }) // one bad shape spoils the message
     a.client.emit('draft:update', { shapes: 'nope' as never })
