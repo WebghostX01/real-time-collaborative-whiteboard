@@ -2,9 +2,12 @@
 
 **A real-time collaborative whiteboard. Draw together, see each other's cursors live.**
 
-> 🚧 **In active development.** Drawing, real-time multiplayer, presence, saving and sharing all work. PNG export and offline editing are next.
+### [▶ Try it live: inkroom-qg37.onrender.com](https://inkroom-qg37.onrender.com)
 
-<!-- TODO: live link here once deployed -->
+Open a board, tap **Share**, and scan the QR code with your phone to draw on the same board from two devices. Hosted on free tiers: if nobody has used it for a while, the server takes about 30 seconds to wake up, and the board tells you when that's happening.
+
+> 🚧 **In active development.** Drawing, real-time multiplayer, presence, saving, sharing and deployment are done. PNG export and offline editing are next.
+
 <!-- TODO: GIF of two windows drawing together with live cursors -->
 
 ## Features
@@ -226,7 +229,7 @@ shared/             Shared by client and server: types, board reducer, socket ev
 - [x] Real-time sync with Socket.IO
 - [x] Live cursors and presence
 - [x] MongoDB persistence and share links
-- [ ] Deploy (Render, Atlas)
+- [x] Deployed: Render (app and server) and MongoDB Atlas
 - [ ] PNG export, keeping offline changes
 
 **Stretch goals:** Yjs (CRDT) instead of last-write-wins, board permissions, infinite canvas with pan and zoom, Playwright tests for two-browser sync.
