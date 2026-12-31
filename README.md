@@ -44,7 +44,7 @@
 | Realtime | Node (running TypeScript natively), Express, Socket.IO |
 | Database | MongoDB (Atlas in production) with the official driver; a throwaway MongoDB in tests |
 | Testing | Vitest: unit tests, plus integration tests with a real server and real socket clients |
-| Hosting *(planned)* | Netlify or Vercel (frontend), Render (socket server) |
+| Hosting | Netlify (the app), Render (socket server), MongoDB Atlas (database) |
 
 ## How it works
 
@@ -165,20 +165,20 @@ No configuration is needed in development: without a database, boards are kept i
 
 ## Deploy
 
-The app is static files on **Vercel**, the server runs on **Render**, and boards are stored in **MongoDB Atlas**. All three have free tiers.
+The app is static files on **Netlify**, the server runs on **Render**, and boards are stored in **MongoDB Atlas**. All three have free tiers.
 
 ```
- Phone / laptop ──► Vercel (the app)
+ Phone / laptop ──► Netlify (the app)
         │
         └── socket + REST ──► Render (Node server) ──► MongoDB Atlas
 ```
 
 1. **Atlas:** set up a cluster as described above. Under Network Access, allow `0.0.0.0/0`, because Render's addresses change.
 2. **Render:** New → Blueprint → pick this repo. `render.yaml` sets up the server (Node 24, install, start, health check). Paste your `MONGODB_URI` when asked; for `CLIENT_ORIGIN`, enter a placeholder such as `https://example.com` for now. Note the server's address, e.g. `https://inkroom-server.onrender.com`.
-3. **Vercel:** Add New → Project → import this repo. `vercel.json` handles the build. Under Environment Variables, set `VITE_SOCKET_URL` to the Render address, then deploy.
-4. **Back on Render:** set `CLIENT_ORIGIN` to your Vercel address, e.g. `https://inkroom.vercel.app`. Render redeploys by itself.
+3. **Netlify:** Add new site → Import an existing project → pick this repo. `netlify.toml` handles the build. Under Environment variables, set `VITE_SOCKET_URL` to the Render address, then deploy.
+4. **Back on Render:** set `CLIENT_ORIGIN` to your Netlify address, e.g. `https://inkroom.netlify.app`. Render redeploys by itself.
 
-Both hosts then redeploy on every push to `main`. Link previews pick up the Vercel address automatically; on another host, set `SITE_URL` when building.
+Both hosts then redeploy on every push to `main`. Link previews pick up the Netlify address automatically. Prefer Vercel? `vercel.json` does the same job there; on any other host, set `SITE_URL` when building.
 
 ### Scripts (from the repo root)
 
@@ -208,7 +208,7 @@ server/             Node + Express + Socket.IO
   src/storage/      BoardStore interface, MongoStore, MemoryStore
   src/sockets/      board events (join, validate, apply, relay, saved) and presence (who's here, cursors, selections, drafts)
   test/             integration tests with real socket clients, the REST API, persistence, a real throwaway MongoDB
-vercel.json         Vercel build (the app); render.yaml: Render blueprint (the server)
+netlify.toml        Netlify build (the app); vercel.json does the same on Vercel; render.yaml: Render blueprint (the server)
 shared/             Shared by client and server: types, board reducer, socket events, validation, limits, presence
 ```
 
@@ -221,7 +221,7 @@ shared/             Shared by client and server: types, board reducer, socket ev
 - [x] Real-time sync with Socket.IO
 - [x] Live cursors and presence
 - [x] MongoDB persistence and share links
-- [ ] Deploy (Vercel, Render, Atlas)
+- [ ] Deploy (Netlify, Render, Atlas)
 - [ ] PNG export, keeping offline changes
 
 **Stretch goals:** Yjs (CRDT) instead of last-write-wins, board permissions, infinite canvas with pan and zoom, Playwright tests for two-browser sync.

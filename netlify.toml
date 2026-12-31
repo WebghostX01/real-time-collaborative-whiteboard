@@ -1,0 +1,23 @@
+# Netlify: builds and serves the app (client/). The server runs on Render.
+
+[build]
+  command = "npm run build -w client"
+  publish = "client/dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+  # Netlify installs every workspace, including the server's test tools:
+  # skip their 880 MB test-database download, which the app doesn't need.
+  MONGOMS_DISABLE_POSTINSTALL = "1"
+
+# Every address is the app: /board/abc opens (and refreshes) without a 404.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Built files have content hashes in their names, so they can be cached for good.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
