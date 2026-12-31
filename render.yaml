@@ -1,5 +1,32 @@
-# Render blueprint for the Inkroom server: New → Blueprint → pick this repo.
+# Render blueprint: the whole of Inkroom except the database (MongoDB Atlas).
+# New → Blueprint → pick this repo. Pushing to main redeploys both services.
 services:
+  # The app: static files on Render's CDN (free, no build credits).
+  - type: web
+    name: inkroom
+    runtime: static
+    # Only the client's packages: no server, no test database.
+    buildCommand: npm ci -w client && npm run build -w client
+    staticPublishPath: client/dist
+    # Every address is the app: /board/abc opens (and refreshes) without a 404.
+    # Real files (scripts, icons) are served first; only unknown paths get index.html.
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    # Built files have content hashes in their names, so they can be cached for good.
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # The server's address, e.g. https://inkroom-server.onrender.com (no slash at the end).
+      - key: VITE_SOCKET_URL
+        sync: false
+
+  # The server: Node + Express + Socket.IO.
   - type: web
     name: inkroom-server
     runtime: node
@@ -18,6 +45,6 @@ services:
       # Asked for when the blueprint is created; never committed.
       - key: MONGODB_URI
         sync: false
-      # Your Vercel address, e.g. https://inkroom.vercel.app (comma-separate several).
+      # The app's address, e.g. https://inkroom.onrender.com (comma-separate several).
       - key: CLIENT_ORIGIN
         sync: false

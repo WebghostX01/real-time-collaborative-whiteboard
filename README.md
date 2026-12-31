@@ -44,7 +44,7 @@
 | Realtime | Node (running TypeScript natively), Express, Socket.IO |
 | Database | MongoDB (Atlas in production) with the official driver; a throwaway MongoDB in tests |
 | Testing | Vitest: unit tests, plus integration tests with a real server and real socket clients |
-| Hosting | Netlify (the app), Render (socket server), MongoDB Atlas (database) |
+| Hosting | Render (the app as a static site, and the socket server), MongoDB Atlas (database) |
 
 ## How it works
 
@@ -165,20 +165,25 @@ No configuration is needed in development: without a database, boards are kept i
 
 ## Deploy
 
-The app is static files on **Netlify**, the server runs on **Render**, and boards are stored in **MongoDB Atlas**. All three have free tiers.
+Both the app (a static site on Render's CDN) and the server run on **Render**, and boards are stored in **MongoDB Atlas**. Both have free tiers, and one blueprint, `render.yaml`, describes the whole deployment.
 
 ```
- Phone / laptop ──► Netlify (the app)
+ Phone / laptop ──► Render static site (the app)
         │
-        └── socket + REST ──► Render (Node server) ──► MongoDB Atlas
+        └── socket + REST ──► Render web service (Node server) ──► MongoDB Atlas
 ```
 
 1. **Atlas:** set up a cluster as described above. Under Network Access, allow `0.0.0.0/0`, because Render's addresses change.
-2. **Render:** New → Blueprint → pick this repo. `render.yaml` sets up the server (Node 24, install, start, health check). Paste your `MONGODB_URI` when asked; for `CLIENT_ORIGIN`, enter a placeholder such as `https://example.com` for now. Note the server's address, e.g. `https://inkroom-server.onrender.com`.
-3. **Netlify:** Add new site → Import an existing project → pick this repo. `netlify.toml` handles the build. Under Environment variables, set `VITE_SOCKET_URL` to the Render address, then deploy.
-4. **Back on Render:** set `CLIENT_ORIGIN` to your Netlify address, e.g. `https://inkroom.netlify.app`. Render redeploys by itself.
+2. **Render:** New → Blueprint → pick this repo. `render.yaml` creates both services: **inkroom** (the app) and **inkroom-server** (Node 24, health check). When asked:
+   - `MONGODB_URI`: your Atlas connection string.
+   - `CLIENT_ORIGIN`: the app's address, e.g. `https://inkroom.onrender.com`.
+   - `VITE_SOCKET_URL`: the server's address, e.g. `https://inkroom-server.onrender.com`.
 
-Both hosts then redeploy on every push to `main`. Link previews pick up the Netlify address automatically. Prefer Vercel? `vercel.json` does the same job there; on any other host, set `SITE_URL` when building.
+   Render shows each service's address once it's created; if a name was taken, it has a suffix, so update the two addresses above and redeploy.
+
+Pushing to `main` redeploys both. Link previews pick up the app's address automatically.
+
+Prefer other hosts for the app? `netlify.toml` and `vercel.json` build it on Netlify or Vercel too: set `VITE_SOCKET_URL` there, and point `CLIENT_ORIGIN` at that address.
 
 ### Scripts (from the repo root)
 
@@ -208,7 +213,7 @@ server/             Node + Express + Socket.IO
   src/storage/      BoardStore interface, MongoStore, MemoryStore
   src/sockets/      board events (join, validate, apply, relay, saved) and presence (who's here, cursors, selections, drafts)
   test/             integration tests with real socket clients, the REST API, persistence, a real throwaway MongoDB
-netlify.toml        Netlify build (the app); vercel.json does the same on Vercel; render.yaml: Render blueprint (the server)
+render.yaml         Render blueprint: the app (static site) and the server; netlify.toml / vercel.json for other hosts
 shared/             Shared by client and server: types, board reducer, socket events, validation, limits, presence
 ```
 
@@ -221,7 +226,7 @@ shared/             Shared by client and server: types, board reducer, socket ev
 - [x] Real-time sync with Socket.IO
 - [x] Live cursors and presence
 - [x] MongoDB persistence and share links
-- [ ] Deploy (Netlify, Render, Atlas)
+- [ ] Deploy (Render, Atlas)
 - [ ] PNG export, keeping offline changes
 
 **Stretch goals:** Yjs (CRDT) instead of last-write-wins, board permissions, infinite canvas with pan and zoom, Playwright tests for two-browser sync.

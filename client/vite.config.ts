@@ -6,14 +6,14 @@ import { defineConfig, type Plugin } from 'vite'
 const sharedDir = fileURLToPath(new URL('../shared', import.meta.url))
 
 /**
- * Link previews need the image's full address. Netlify (URL) and Vercel
- * (VERCEL_PROJECT_PRODUCTION_URL) tell the build their site address; elsewhere
+ * Link previews need the image's full address. Render (RENDER_EXTERNAL_URL),
+ * Netlify (URL) and Vercel (VERCEL_PROJECT_PRODUCTION_URL) tell the build their site address; elsewhere
  * set SITE_URL yourself. Without any, the path stays relative (fine locally).
  */
 function siteUrl(): Plugin {
   const netlify = process.env.NETLIFY === 'true' ? process.env.URL : undefined
   const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : undefined
-  const url = (process.env.SITE_URL ?? netlify ?? vercel ?? '').replace(/\/$/, '')
+  const url = (process.env.SITE_URL ?? process.env.RENDER_EXTERNAL_URL ?? netlify ?? vercel ?? '').replace(/\/$/, '')
   return { name: 'inkroom-site-url', transformIndexHtml: (html) => html.replaceAll('%SITE_URL%', url) }
 }
 
